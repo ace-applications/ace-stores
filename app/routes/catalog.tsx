@@ -4,7 +4,7 @@ import { useLoaderData, useSearchParams } from "react-router";
 import { FAMILY_LABEL, type Family, type Pack } from "../data/products";
 import { fetchCatalog, API_BASE } from "../lib/api";
 import { abs, pageMeta } from "../lib/seo";
-import logoMain from "../../assets/Logo/ACE Stores Logo/Ace Stores main.png";
+import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { PackCard } from "../components/PackCard";
 
 export async function loader() {

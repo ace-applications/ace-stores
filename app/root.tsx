@@ -16,7 +16,7 @@ import { Footer } from "./components/Footer";
 import { abs, pageMeta } from "./lib/seo";
 import { API_BASE } from "./lib/api";
 import { wireInpCanary } from "./lib/inp-canary";
-import logoMain from "../assets/Logo/ACE Stores Logo/Ace Stores main.png";
+import logoMain from "../assets/Logo/ACE-Stores-logo-white.png";
 import "./app.css";
 
 // dev-only click→paint canary (tree-shaken in production); see lib/inp-canary
