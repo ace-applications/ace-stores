@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { authClient, settingsCached } from "../lib/api";
 import { isAdmin } from "../lib/session";
-import logoWhite from "../../assets/Logo/ACE Stores Logo/Ace Stores White .png";
+import logoWhite from "../../assets/Logo/ACE-Stores-logo-white.png";
 
 const LINK = "font-chrome text-[12.5px] font-bold tracking-[0.08em] uppercase px-1.5 py-3 transition-colors sm:px-3";
 
