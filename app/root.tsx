@@ -23,6 +23,8 @@ import "./app.css";
 wireInpCanary();
 
 export const links: Route.LinksFunction = () => [
+  { rel: "icon", type: "image/png", href: "/favicon.png" },
+  { rel: "apple-touch-icon", href: "/favicon.png" },
   // clients always talk to the API during hydration (get-session) — open the
   // TLS connection in parallel with the document fetch; the fetch sends
   // credentials, so the attribute must match or the connection is thrown away
