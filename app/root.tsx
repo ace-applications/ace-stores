@@ -13,10 +13,15 @@ import type { Route } from "./+types/root";
 import { StoreProvider } from "./lib/store";
 import { Nav } from "./components/Nav";
 import { Footer } from "./components/Footer";
+import { PageSkeleton, RouteProgress, useRouteChange } from "./components/Pending";
 import { abs, pageMeta } from "./lib/seo";
 import { API_BASE } from "./lib/api";
 import { wireInpCanary } from "./lib/inp-canary";
 import logoMain from "../assets/Logo/ACE-Stores-logo-white.png";
+// Imported, not string-built: Vite hashes these names at build time, so a
+// hand-written /assets/<hash>.woff2 preload rots on the next font change.
+import interTightFont from "../assets/Fonts/Inter_Tight/InterTight-VariableFont_wght.woff2";
+import redRoseFont from "../assets/Fonts/Red_Rose/RedRose-VariableFont_wght.woff2";
 import "./app.css";
 
 // dev-only click→paint canary (tree-shaken in production); see lib/inp-canary
@@ -31,10 +36,9 @@ export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: API_BASE, crossOrigin: "use-credentials" },
   // chrome text above the fold is Inter Tight/Red Rose — preload those two
   // faces (Janna/Inter render below the fold or as fallback); crossorigin is
-  // required or the preload is discarded as a different mode. Hash suffixes
-  // come from what Vite emits; update when fonts change.
-  { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: "/assets/InterTight-VariableFont_wght-bZOGigTP.woff2" },
-  { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: "/assets/RedRose-VariableFont_wght-BcJOlkaJ.woff2" },
+  // required or the preload is discarded as a different mode.
+  { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: interTightFont },
+  { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: redRoseFont },
 ];
 
 /** Worker-rendered HTML is personalized (session in the page, announcements),
@@ -71,6 +75,10 @@ export function organizationJsonLd() {
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  // The desk owns its own skeleton (admin.layout); everywhere else a page
+  // change paints the destination's shape while its loader runs.
+  const routeChange = useRouteChange();
+  const destination = pathname.startsWith("/admin") ? null : routeChange;
   return (
     <html lang="en">
       <head>
@@ -92,8 +100,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             skip to content
           </a>
           <Nav />
-          <main id="main" className="min-h-[70vh]">
-            {children}
+          <main id="main" className="relative min-h-[70vh]">
+            <RouteProgress />
+            {destination ? <PageSkeleton path={destination} /> : children}
           </main>
           <Footer />
         </StoreProvider>
@@ -106,6 +115,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return <Outlet />;
+}
+
+/** Document hydration: the shop routes load on the server, so this only shows
+ *  while the first client pass settles — same shape as the catalog. */
+export function HydrateFallback() {
+  return <PageSkeleton path="/" />;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

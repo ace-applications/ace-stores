@@ -1,17 +1,56 @@
 import type { Route } from "./+types/catalog";
-import { useMemo, useState } from "react";
 import { useLoaderData, useSearchParams } from "react-router";
 import { FAMILY_LABEL, type Family, type Pack } from "../data/products";
-import { fetchCatalog, API_BASE } from "../lib/api";
+import { fetchCatalogFacets, fetchCatalogPage } from "../lib/api";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { PackCard } from "../components/PackCard";
 
-export async function loader() {
+const PAGE = 12;
+
+type Sort = "new" | "price-asc" | "price-desc";
+const SORTS: Sort[] = ["new", "price-asc", "price-desc"];
+
+const EMPTY_FACETS = { total: 0, families: [], formats: [] };
+
+/** Filters, sort and page live in the URL, because the service does the
+ *  filtering now — a client-side filter over one page would search a page. */
+export async function loader({ request }: Route.LoaderArgs) {
+  const params = new URL(request.url).searchParams;
+  const familyParam = params.get("family");
+  const family = familyParam === "video" || familyParam === "audio" ? familyParam : undefined;
+  const formatParam = params.get("format");
+  const format = formatParam && /^[a-z0-9]{1,12}$/i.test(formatParam) ? formatParam.toUpperCase() : undefined;
+  const sortParam = params.get("sort");
+  const sort = SORTS.includes(sortParam as Sort) ? (sortParam as Sort) : "new";
+  const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
+
   try {
-    return { packs: await fetchCatalog(), error: false };
+    const [catalog, facets] = await Promise.all([
+      fetchCatalogPage({ family, format, sort, limit: PAGE, offset: page * PAGE }),
+      fetchCatalogFacets(),
+    ]);
+    return {
+      packs: catalog.rows,
+      total: catalog.total,
+      facets,
+      page,
+      family: family ?? null,
+      format: format ?? null,
+      sort,
+      error: false,
+    } as const;
   } catch {
-    return { packs: [], error: true };
+    return {
+      packs: [] as Pack[],
+      total: 0,
+      facets: EMPTY_FACETS,
+      page,
+      family: family ?? null,
+      format: format ?? null,
+      sort,
+      error: true,
+    } as const;
   }
 }
 
@@ -62,84 +101,86 @@ export function meta({ matches }: Route.MetaArgs) {
 }
 
 type FamilyFilter = "all" | Family;
-type Sort = "new" | "price-asc" | "price-desc";
 
 export default function Catalog() {
-  const { packs: all, error } = useLoaderData<typeof loader>();
+  const { packs, total, facets, page, family, format, sort, error } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const familyParam = searchParams.get("family");
-  const family: FamilyFilter = familyParam === "video" || familyParam === "audio" ? familyParam : "all";
-  const [format, setFormat] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>("new");
+  const familyFilter: FamilyFilter = family ?? "all";
 
-  const setFamily = (f: FamilyFilter) => {
-    setSearchParams(f === "all" ? {} : { family: f }, { replace: true });
+  /** one place to write the URL: any filter change returns to page 1 */
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setSearchParams(next, { replace: true });
   };
 
-  const FORMATS = useMemo(() => [...new Set(all.flatMap((p) => p.formats))], [all]);
+  const familyCount = (f: FamilyFilter) =>
+    f === "all" ? facets.total : (facets.families.find((x) => x.value === f)?.count ?? 0);
 
-  const packs = useMemo(() => {
-    let list = all.filter(
-      (p) => (family === "all" || p.family === family) && (!format || p.formats.includes(format)),
-    );
-    if (sort === "price-asc") list = [...list].sort((a, b) => a.price - b.price);
-    if (sort === "price-desc") list = [...list].sort((a, b) => b.price - a.price);
-    return list;
-  }, [all, family, format, sort]);
+  const first = total === 0 ? 0 : page * PAGE + 1;
+  const last = page * PAGE + packs.length;
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="font-display text-4xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-          {family === "all" ? "The catalog" : FAMILY_LABEL[family]}
+          {familyFilter === "all" ? "The catalog" : FAMILY_LABEL[familyFilter]}
         </h1>
         <span className="label-caps tnum">
-          {packs.length} pack{packs.length === 1 ? "" : "s"}
+          {total} pack{total === 1 ? "" : "s"}
         </span>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-hairline bg-panel px-5 py-4">
-        <div className="flex items-center gap-1.5" role="group" aria-label="Family">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Family">
           {(["all", "video", "audio"] as FamilyFilter[]).map((f) => (
             <button
               key={f}
               type="button"
               className="chip"
-              data-on={family === f}
-              aria-pressed={family === f}
-              onClick={() => setFamily(f)}
+              data-on={familyFilter === f}
+              aria-pressed={familyFilter === f}
+              onClick={() => setParam("family", f === "all" ? null : f)}
             >
-              {f === "all" ? "all" : FAMILY_LABEL[f]}
+              {f === "all" ? "all" : FAMILY_LABEL[f]}{" "}
+              {/* the count inherits the chip's ink when it is active — grey on
+                  violet was 1.5:1 */}
+              <span className={familyFilter === f ? "tnum" : "tnum text-dim"}>{familyCount(f)}</span>
             </button>
           ))}
         </div>
 
-        <div
-          className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-          role="group"
-          aria-label="Format"
-        >
-          {FORMATS.map((f) => (
-            <button
-              key={f}
-              type="button"
-              className="chip shrink-0"
-              data-on={format === f}
-              aria-pressed={format === f}
-              onClick={() => setFormat((cur) => (cur === f ? null : f))}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
+        {facets.formats.length > 0 && (
+          <div
+            className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            role="group"
+            aria-label="Format"
+          >
+            {facets.formats.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                className="chip shrink-0"
+                data-on={format === f.value}
+                aria-pressed={format === f.value}
+                onClick={() => setParam("format", format === f.value ? null : f.value)}
+              >
+                {f.value}{" "}
+                <span className={format === f.value ? "tnum" : "tnum text-dim"}>{f.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5 sm:ms-auto" role="group" aria-label="Sort">
           <span className="label-caps">sort</span>
           {(
             [
               ["new", "newest"],
-              ["price-asc", "price ↑"],
-              ["price-desc", "price ↓"],
+              ["price-asc", "price low"],
+              ["price-desc", "price high"],
             ] as [Sort, string][]
           ).map(([value, label]) => (
             <button
@@ -148,7 +189,7 @@ export default function Catalog() {
               className="chip"
               data-on={sort === value}
               aria-pressed={sort === value}
-              onClick={() => setSort(value)}
+              onClick={() => setParam("sort", value === "new" ? null : value)}
             >
               {label}
             </button>
@@ -157,7 +198,7 @@ export default function Catalog() {
       </div>
 
       {packs.length > 0 ? (
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4">
           {packs.map((p, i) => (
             <PackCard key={p.id} pack={p} delay={Math.min(i, 7) * 50} />
           ))}
@@ -170,29 +211,61 @@ export default function Catalog() {
             <circle cx="24" cy="30" r="3" fill="var(--color-accent)" />
           </svg>
           <p className="mt-6 font-display text-2xl font-bold text-ink">
-            {error ? "Catalog unreachable." : "Nothing matches those filters."}
+            {error
+              ? "Catalog unreachable."
+              : total > 0
+                ? "This page is past the end of the catalog."
+                : "Nothing matches those filters."}
           </p>
           <p className="mx-auto mt-2 max-w-[48ch] text-[14px] text-dim">
             {error
-              ? `Could not reach the store API at ${API_BASE} — is the backend running?`
-              : format
-                ? `No packs ship in ${format} yet — try clearing the format.`
-                : family === "all"
-                  ? "No packs in the catalog yet."
-                  : `No ${FAMILY_LABEL[family].toLowerCase()} yet — try all families.`}
+              ? "Could not reach the store API — is the backend running?"
+              : total > 0
+                ? "The catalog changed while you were paging — start again from the first page."
+                : format
+                  ? `No packs ship in ${format} yet — try clearing the format.`
+                  : familyFilter === "all"
+                    ? "No packs in the catalog yet."
+                    : `No ${FAMILY_LABEL[familyFilter].toLowerCase()} yet — try all families.`}
           </p>
           {!error && (
             <button
               type="button"
               className="btn btn-ghost mt-6"
               onClick={() => {
-                setFamily("all");
-                setFormat(null);
+                if (total > 0) setParam("page", null);
+                else setSearchParams({}, { replace: true });
               }}
             >
-              clear filters
+              {total > 0 ? "first page" : "clear filters"}
             </button>
           )}
+        </div>
+      )}
+
+      {total > PAGE && (
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+          <span className="label-caps tnum">
+            packs {first}–{last} of {total}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={page === 0}
+              onClick={() => setParam("page", String(page - 1))}
+            >
+              previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={last >= total}
+              onClick={() => setParam("page", String(page + 1))}
+            >
+              next
+            </button>
+          </div>
         </div>
       )}
     </div>

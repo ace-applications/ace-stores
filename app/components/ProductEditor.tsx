@@ -329,9 +329,7 @@ export function ProductEditor({
                   preload="metadata"
                   className="max-w-md w-full rounded-lg border border-hairline"
                   src={previewSrc(product!.previewUrl) ?? undefined}
-                >
-                  <track kind="captions" />
-                </video>
+                />
                 <div className="flex flex-col gap-2">
                   <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadPreview(f); e.target.value = ""; }} />
                   <button type="button" className="btn btn-ghost" disabled={busy} data-busy={busy || undefined} onClick={() => previewInput.current?.click()}>Replace preview</button>

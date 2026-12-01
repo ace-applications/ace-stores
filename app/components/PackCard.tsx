@@ -84,12 +84,14 @@ export function PackCard({ pack, delay = 0 }: { pack: Pack; delay?: number }) {
       </Link>
 
       <div className="p-4">
+        {/* family is tag-derived: a product with no deliverable files must not
+            be advertised as a transition pack or a sound pack */}
         <div className="label-caps">
-          {FAMILY_LABEL[pack.family]} · {pack.sub}
+          {pack.formats.length > 0 ? `${FAMILY_LABEL[pack.family]} · ${pack.sub}` : pack.sub}
         </div>
         <Link
           to={`/pack/${pack.slug}`}
-          className="mt-1.5 block font-display text-lg font-bold tracking-[-0.01em] text-ink hover:text-accent"
+          className="mt-1.5 block font-display text-lg font-bold tracking-[-0.01em] text-ink hover:text-accent-text"
         >
           {pack.name}
         </Link>
@@ -98,17 +100,18 @@ export function PackCard({ pack, delay = 0 }: { pack: Pack; delay?: number }) {
         <div className="mt-4 flex items-center justify-between gap-2">
           <span className="font-display text-xl font-bold price-display text-ink">{formatPrice(pack.price)}</span>
           {owned ? (
-            <Link to="/library" className="text-[12px] font-bold tracking-wide text-accent uppercase">
-              in library →
+            <Link to="/library" className="text-[12px] font-bold tracking-wide text-accent-text uppercase">
+              in library
             </Link>
           ) : inCart ? (
-            <Link to="/checkout" className="text-[12px] font-bold tracking-wide text-accent uppercase">
-              in cart →
+            <Link to="/checkout" className="text-[12px] font-bold tracking-wide text-accent-text uppercase">
+              in cart
             </Link>
           ) : (
             <button
               type="button"
               className="btn btn-ghost px-3.5! py-2!"
+              aria-label={`Add ${pack.name} to cart`}
               onClick={() => addToCart(pack.id)}
             >
               add

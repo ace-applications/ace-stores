@@ -7,25 +7,29 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { authClient, myOrders, type OrderShape } from "./api";
+import { authClient, myOrdersPage, ownedProductIds, type OrderShape } from "./api";
+
+/** Shelf page size — large enough to feel whole, small enough to stay one read. */
+export const ORDERS_PAGE = 10;
 
 interface StoreState {
   cart: string[];
   orders: OrderShape[];
+  orderTotal: number;
 }
 
 interface StoreApi extends StoreState {
   addToCart: (id: string) => void;
   removeFromCart: (id: string) => void;
   clearCart: () => void;
-  refreshOrders: () => Promise<void>;
+  refreshOrders: (offset?: number) => Promise<{ orders: OrderShape[]; total: number }>;
   /** true when any PAID order owns this product */
   inLibrary: (productId: number) => boolean;
   hydrated: boolean;
 }
 
 const KEY = "ace-store-v1";
-const EMPTY: StoreState = { cart: [], orders: [] };
+const EMPTY: StoreState = { cart: [], orders: [], orderTotal: 0 };
 
 const StoreContext = createContext<StoreApi | null>(null);
 
@@ -37,6 +41,7 @@ function load(): StoreState {
     return {
       cart: Array.isArray(parsed.cart) ? parsed.cart : [],
       orders: [],
+      orderTotal: 0,
     };
   } catch {
     return EMPTY;
@@ -50,6 +55,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // read", which is why this is an effect and not useState(load).
   const [state, setState] = useState<StoreState>(EMPTY);
   const [hydrated, setHydrated] = useState(false);
+  // Ownership is its own read: the shelf pages, but "do I own this pack?"
+  // must answer for every pack, not just the page that happens to be loaded.
+  const [owned, setOwned] = useState<Set<number>>(new Set());
   const { data: session } = authClient.useSession();
 
   useEffect(() => {
@@ -73,24 +81,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const userId = session?.user?.id;
   useEffect(() => {
     if (!userId) {
-      setState((s) => ({ ...s, orders: [] }));
+      setState((s) => ({ ...s, orders: [], orderTotal: 0 }));
+      setOwned(new Set());
       return;
     }
     // the desk never renders the buyer's shelf — skip the fetch there; the
     // library route still refetches on entry, so leaving the desk stays correct
     if (window.location.pathname.startsWith("/admin")) return;
     let alive = true;
-    myOrders()
-      .then((orders) => alive && setState((s) => ({ ...s, orders })))
-      .catch(() => alive && setState((s) => ({ ...s, orders: [] })));
+    Promise.all([myOrdersPage(0, ORDERS_PAGE), ownedProductIds()])
+      .then(([page, ids]) => {
+        if (!alive) return;
+        setState((s) => ({ ...s, orders: page.rows, orderTotal: page.total }));
+        setOwned(new Set(ids));
+      })
+      .catch(() => {
+        if (!alive) return;
+        setState((s) => ({ ...s, orders: [], orderTotal: 0 }));
+      });
     return () => {
       alive = false;
     };
   }, [userId]);
 
-  const refreshOrders = useCallback(async () => {
-    const orders = await myOrders().catch(() => [] as OrderShape[]);
-    setState((s) => ({ ...s, orders }));
+  // Rethrows: callers that render a shelf must be able to tell "no orders" from
+  // "couldn't read them", or a backend hiccup reads as an empty library.
+  const refreshOrders = useCallback(async (offset = 0) => {
+    const [page, ids] = await Promise.all([myOrdersPage(offset, ORDERS_PAGE), ownedProductIds()]);
+    setState((s) => ({ ...s, orders: page.rows, orderTotal: page.total }));
+    setOwned(new Set(ids));
+    return { orders: page.rows, total: page.total };
   }, []);
 
   const api = useMemo<StoreApi>(() => {
@@ -99,10 +119,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const removeFromCart = (id: string) =>
       setState((s) => ({ ...s, cart: s.cart.filter((c) => c !== id) }));
     const clearCart = () => setState((s) => ({ ...s, cart: [] }));
-    const inLibrary = (productId: number) =>
-      state.orders.some((o) => o.status === "paid" && o.items.some((it) => it.productId === productId));
+    const inLibrary = (productId: number) => owned.has(productId);
     return { ...state, addToCart, removeFromCart, clearCart, refreshOrders, inLibrary, hydrated };
-  }, [state, hydrated, refreshOrders]);
+  }, [state, hydrated, refreshOrders, owned]);
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;
 }

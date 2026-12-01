@@ -20,22 +20,22 @@ export function Footer() {
           <div className="label-caps">shop</div>
           <ul className="mt-3 space-y-2 text-[13.5px]">
             <li>
-              <Link to="/catalog" className="text-dim hover:text-accent">
+              <Link to="/catalog" className="text-dim hover:text-accent-text">
                 Full catalog
               </Link>
             </li>
             <li>
-              <Link to="/catalog?family=video" className="text-dim hover:text-accent">
+              <Link to="/catalog?family=video" className="text-dim hover:text-accent-text">
                 Video transitions
               </Link>
             </li>
             <li>
-              <Link to="/catalog?family=audio" className="text-dim hover:text-accent">
+              <Link to="/catalog?family=audio" className="text-dim hover:text-accent-text">
                 Audio assets
               </Link>
             </li>
             <li>
-              <Link to="/library" className="text-dim hover:text-accent">
+              <Link to="/library" className="text-dim hover:text-accent-text">
                 Your library
               </Link>
             </li>
@@ -46,7 +46,7 @@ export function Footer() {
           <div className="label-caps">the fine print</div>
           <ul className="mt-3 space-y-2 text-[13.5px]">
             <li>
-              <Link to="/policies" className="text-dim hover:text-accent">
+              <Link to="/policies" className="text-dim hover:text-accent-text">
                 Store policies
               </Link>
             </li>

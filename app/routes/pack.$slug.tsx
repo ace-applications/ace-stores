@@ -31,9 +31,10 @@ export function meta({ matches }: Route.MetaArgs) {
     ? `${pack.name} — ${pack.family === "audio" ? "audio pack" : "transition pack"} | ACE Stores`
     : "ACE Stores";
   // Lead with what it is and what it costs; the blurb alone is often thin.
+  const facts = pack ? [pack.formats.join(", "), pack.size].filter(Boolean).join(" · ") : "";
   const description = pack
     ? clamp(
-        `${pack.name}: ${pack.blurb} ${pack.formats.join(", ")} · ${pack.size}. One price, ${formatPrice(pack.price)}.`,
+        `${pack.name}: ${pack.blurb}${facts ? ` ${facts}.` : ""} One price, ${formatPrice(pack.price)}.`,
         160,
       )
     : "Video transition packs and audio assets made by ACE.";
@@ -93,8 +94,8 @@ export default function PackDetail() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
-      <Link to="/catalog" className="label-caps hover:!text-accent">
-        ← catalog
+      <Link to="/catalog" className="label-caps hover:!text-accent-text">
+        catalog
       </Link>
 
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3">
@@ -102,7 +103,7 @@ export default function PackDetail() {
           {pack.name}
         </h1>
         <span className="label-caps">
-          {FAMILY_LABEL[pack.family]} · {pack.sub}
+          {pack.formats.length > 0 ? `${FAMILY_LABEL[pack.family]} · ${pack.sub}` : pack.sub}
         </span>
       </div>
 
@@ -117,9 +118,7 @@ export default function PackDetail() {
             <div className="label-caps">what&apos;s inside</div>
             {pack.preview && (
               /* a real demo exists — it plays here, honest playback rule */
-              <video className="mt-3 w-full rounded-lg border border-hairline" controls preload="metadata" src={pack.preview}>
-                <track kind="captions" />
-              </video>
+              <video className="mt-3 w-full rounded-lg border border-hairline" controls preload="metadata" src={pack.preview} />
             )}
             <ul className={pack.preview ? "mt-4 border-t border-hairline pt-3 space-y-2" : "mt-3 space-y-2"}>
               {pack.contents.map((c) => (
@@ -131,7 +130,7 @@ export default function PackDetail() {
             </ul>
             {!pack.preview && (
               <p className="mt-4 border-t border-hairline pt-3 text-[13px] text-dim">
-                <span className="label-caps !text-accent">demo in production</span> — no audio or
+                <span className="label-caps !text-accent-text">demo in production</span> — no audio or
                 video preview is published for this pack yet. The file list above is the full manifest.
               </p>
             )}
@@ -146,7 +145,7 @@ export default function PackDetail() {
           <dl className="mt-4">
             {[
               ["format", pack.formats.join(", ") || "—"],
-              ["size", pack.size],
+              ["size", pack.size || "—"],
               ["files", String(pack.contents.length)],
               ["license", "standard royalty-free"],
               ["delivery", "unlocks when we confirm your transfer"],
@@ -171,11 +170,11 @@ export default function PackDetail() {
 
             {owned ? (
               <Link to="/library" className="btn btn-accent mt-4 w-full">
-                in your library → open
+                in your library — open
               </Link>
             ) : inCart ? (
               <Link to="/checkout" className="btn btn-accent mt-4 w-full">
-                in cart → checkout
+                in cart — checkout
               </Link>
             ) : (
               <button type="button" className="btn btn-accent mt-4 w-full" onClick={() => addToCart(pack.id)}>

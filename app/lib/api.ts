@@ -66,7 +66,7 @@ export interface OrderShape {
  * no cookie jar, so without the incoming Cookie header the call is anonymous.
  * Client-side calls omit it and rely on `credentials: "include"`.
  */
-export async function api<T>(path: string, init?: RequestInit, req?: Request): Promise<T> {
+async function request(path: string, init?: RequestInit, req?: Request): Promise<Response> {
   const cookie = req?.headers.get("cookie");
   const res = await (ssrFetch ?? fetch)(`${API_BASE}${path}`, {
     ...init,
@@ -88,13 +88,38 @@ export async function api<T>(path: string, init?: RequestInit, req?: Request): P
     }
     throw new ApiError(res.status, path, serverMessage);
   }
-  return (await res.json()) as T;
+  return res;
+}
+
+export async function api<T>(path: string, init?: RequestInit, req?: Request): Promise<T> {
+  return (await request(path, init, req)).json() as Promise<T>;
+}
+
+/** A paged list route: the rows plus the size of the unpaged set, which is
+ *  what the caller needs to know whether a "next" page exists. */
+export interface Page<T> {
+  rows: T[];
+  total: number;
+}
+
+export async function apiPage<T>(path: string, req?: Request): Promise<Page<T>> {
+  const res = await request(path, undefined, req);
+  return { rows: (await res.json()) as T[], total: Number(res.headers.get("x-total-count") ?? 0) };
 }
 
 /* ——— buyer endpoints (session cookie sent via credentials) ——— */
 
-export function myOrders(req?: Request): Promise<OrderShape[]> {
-  return api<OrderShape[]>("/orders/me", undefined, req);
+/** One page of the buyer's orders plus the total; the shelf pages, so the
+ *  library never downloads a customer's entire history. */
+export function myOrdersPage(offset: number, limit: number, req?: Request): Promise<Page<OrderShape>> {
+  return apiPage<OrderShape>(`/orders/me?limit=${limit}&offset=${offset}`, req);
+}
+
+/** Product ids the buyer owns — kept separate from the paged list so a pack
+ *  bought on page 3 still reads as owned. */
+export async function ownedProductIds(req?: Request): Promise<number[]> {
+  const { productIds } = await api<{ productIds: number[] }>("/orders/me/owned", undefined, req);
+  return productIds;
 }
 
 export function createOrder(body: {
@@ -165,6 +190,14 @@ function slugify(s: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** Real file extension, or undefined — "readme" and "pack v1.2" are not
+ *  formats, and a 1-character or non-letter tail is a version number, not one. */
+function extOf(name: string): string | undefined {
+  if (!name.includes(".")) return undefined;
+  const ext = name.split(".").pop();
+  return ext && /^[a-z][a-z0-9]{1,7}$/i.test(ext) ? ext.toUpperCase() : undefined;
+}
+
 function formatSize(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
@@ -190,11 +223,13 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
   const formats = [
     ...new Set(
       p.files.flatMap((f) => {
-        const ext = f.name.split(".").pop();
-        return ext ? [ext.toUpperCase()] : [];
+        const ext = extOf(f.name);
+        return ext ? [ext] : [];
       }),
     ),
   ];
+  // No files means no size to claim — "0 B" reads like a real, empty download.
+  const totalBytes = p.files.reduce((s, f) => s + (f.sizeBytes ?? 0), 0);
   return {
     id: String(p.id),
     productId: p.id,
@@ -206,10 +241,10 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
     formats,
     // what the pack actually contains: its deliverable files
     contents: p.files.map((f) => ({
-      label: (f.name.split(".").pop() ?? "file").toUpperCase(),
+      label: extOf(f.name) ?? "FILE",
       note: f.name,
     })),
-    size: formatSize(p.files.reduce((s, f) => s + (f.sizeBytes ?? 0), 0)),
+    size: totalBytes > 0 ? formatSize(totalBytes) : "",
     price: p.price,
     imageUrl: p.thumbnailUrl ?? undefined,
     preview: previewSrc(p.previewUrl) ?? undefined,
@@ -217,7 +252,9 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
   };
 }
 
-/** fetch + adapt the whole catalog (API has no pagination).
+/** The whole catalog, unpaged. Surfaces that need every pack — slug routing,
+ *  the sitemap, cart pricing, the featured slot — use this; the catalog grid
+ *  uses `fetchCatalogPage` so it can grow past one page.
  *  Deliberately uncached: a product sent back to draft in the desk has to leave
  *  the storefront on the next request, and thumbnails are presigned per load. */
 export function fetchCatalog(): Promise<Pack[]> {
@@ -225,4 +262,37 @@ export function fetchCatalog(): Promise<Pack[]> {
     const taken = new Set<string>();
     return products.map((p) => productToPack(p, taken));
   });
+}
+
+export interface CatalogQuery {
+  family?: "video" | "audio";
+  format?: string;
+  sort?: "new" | "price-asc" | "price-desc";
+  offset?: number;
+  limit?: number;
+}
+
+/** One page of the catalog, filtered and sorted by the service. */
+export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
+  const params = new URLSearchParams();
+  if (q.family) params.set("family", q.family);
+  if (q.format) params.set("format", q.format);
+  if (q.sort && q.sort !== "new") params.set("sort", q.sort);
+  if (q.limit) params.set("limit", String(q.limit));
+  if (q.offset) params.set("offset", String(q.offset));
+  const { rows, total } = await apiPage<ProductShape>(`/products?${params.toString()}`);
+  const taken = new Set<string>();
+  return { rows: rows.map((p) => productToPack(p, taken)), total };
+}
+
+export interface CatalogFacets {
+  total: number;
+  families: { value: "video" | "audio"; count: number }[];
+  formats: { value: string; count: number }[];
+}
+
+/** Filter chip sources and their counts — the catalog page must not download
+ *  every product just to know which formats exist. */
+export function fetchCatalogFacets(): Promise<CatalogFacets> {
+  return api<CatalogFacets>("/products/facets");
 }

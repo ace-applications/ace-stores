@@ -21,7 +21,9 @@ export default function AdminLayout() {
 
   return (
     <AdminGate>
-      {working && <div className="desk-progress" aria-hidden="true" />}
+      <div className="relative">
+        {working && <div className="desk-progress" aria-hidden="true" />}
+      </div>
       <Shell>
         {navigation.state === "loading" ? (
           <DeskSkeleton section={deskSection?.label ?? "Overview"} />

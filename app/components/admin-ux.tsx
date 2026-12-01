@@ -56,8 +56,6 @@ export function useConfirm() {
                 type="button"
                 className="btn btn-primary"
                 data-danger={ask.danger || undefined}
-                // autofocus lands the destructive choice on the primary action
-                autoFocus
                 onClick={() => settle(true)}
               >
                 {ask.confirmLabel ?? "Confirm"}

@@ -1,15 +1,19 @@
 import type { Route } from "./+types/admin.products.$id";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { ProductEditor } from "../components/ProductEditor";
-import { adminProductsList, adminTags } from "../lib/admin-api";
+import { adminProduct, adminTags } from "../lib/admin-api";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const id = Number(params.id);
+  if (!Number.isInteger(id) || id <= 0) return { product: null, tags: [], error: false } as const;
   try {
-    // one round trip for both lists; a draft is only reachable through the
-    // admin list, so the product may legitimately be missing for old links
-    const [products, tags] = await Promise.all([adminProductsList(), adminTags()]);
-    return { product: products.find((p) => p.id === id) ?? null, tags, error: false } as const;
+    // one read for the product itself: an old link to a deleted pack is a
+    // missing product, not a reason to download the whole catalog
+    const [product, tags] = await Promise.all([
+      adminProduct(id).catch(() => null),
+      adminTags(),
+    ]);
+    return { product, tags, error: false } as const;
   } catch {
     return { product: null, tags: [], error: true } as const;
   }

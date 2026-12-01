@@ -43,7 +43,9 @@ export function Nav() {
   }, [desk]);
 
   return (
-    <header className="sticky top-0 z-40">
+    // pinned only where it is one row tall; on a phone the strip + wrapped nav
+    // would hold a third of the screen hostage while scrolling
+    <header className="z-40 sm:sticky sm:top-0">
       {/* announcement strip — product truth, not a fake promotion */}
       <div className="bg-accent px-4 py-2 text-center">
         <p className="font-chrome text-[12px] font-bold tracking-[0.08em] text-ground uppercase">
@@ -54,13 +56,15 @@ export function Nav() {
       </div>
 
       <div className="border-b border-hairline bg-ground/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-4 sm:px-6">
+        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-2 px-4 sm:gap-4 sm:px-6">
           <Link to={desk ? "/admin" : "/"} className="flex shrink-0 items-center gap-3" aria-label="ACE Stores home">
             <img src={logoWhite} alt="ACE Stores" className="h-8 w-auto sm:h-9" />
           </Link>
 
+          {/* its own row on narrow screens: a sideways-scrolling header hid links
+              entirely on a 320px phone, with no affordance that more existed */}
           <nav
-            className="flex min-w-0 flex-1 items-center gap-0 overflow-x-auto sm:justify-end sm:gap-2"
+            className="order-2 flex w-full min-w-0 flex-wrap items-center gap-0 sm:order-none sm:w-auto sm:flex-1 sm:justify-end sm:gap-2"
             aria-label={desk ? "Desk" : "Store"}
           >
             {desk ? (
@@ -71,7 +75,7 @@ export function Nav() {
                     to={l.to}
                     end={l.to === "/admin"}
                     className={({ isActive }) =>
-                      `${LINK} ${isActive ? "text-accent" : "text-dim hover:text-ink"}`
+                      `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                     }
                   >
                     {l.label}
@@ -85,7 +89,7 @@ export function Nav() {
                 <NavLink
                   to="/catalog"
                   className={({ isActive }) =>
-                    `${LINK} ${isActive ? "text-accent" : "text-dim hover:text-ink"}`
+                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                   }
                 >
                   Catalog
@@ -93,7 +97,7 @@ export function Nav() {
                 <NavLink
                   to="/library"
                   className={({ isActive }) =>
-                    `${LINK} ${isActive ? "text-accent" : "text-dim hover:text-ink"}`
+                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                   }
                 >
                   Library
@@ -102,7 +106,7 @@ export function Nav() {
                   <NavLink
                     to="/account"
                     className={({ isActive }) =>
-                      `${LINK} ${isActive ? "text-accent" : "text-dim hover:text-ink"}`
+                      `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                     }
                   >
                     Account
@@ -114,9 +118,9 @@ export function Nav() {
                   className={({ isActive }) =>
                     `-order-1 flex items-center gap-2 rounded-lg border px-2.5 py-3 font-bold tracking-[0.08em] uppercase transition-colors sm:order-none sm:ms-1 sm:px-3.5 ${
                       isActive
-                        ? "border-accent text-accent"
+                        ? "border-accent text-accent-text"
                         : cart.length > 0
-                          ? "border-accent/60 text-accent"
+                          ? "border-accent/60 text-accent-text"
                           : "border-hairline text-dim hover:border-ink hover:text-ink"
                     }`
                   }
@@ -138,14 +142,14 @@ export function Nav() {
                   className={`${LINK} text-dim hover:text-ink`}
                   onClick={() => void authClient.signOut()}
                 >
-                  out
+                  sign out
                 </button>
               </>
             ) : (
               <NavLink
                 to={`/sign-in?next=${encodeURIComponent(next)}`}
                 className={({ isActive }) =>
-                  `${LINK} ${isActive ? "text-accent" : "text-dim hover:text-ink"}`
+                  `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                 }
               >
                 Sign in

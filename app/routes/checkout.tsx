@@ -1,6 +1,6 @@
 import type { Route } from "./+types/checkout";
 import { Link, useLoaderData } from "react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatPrice, type Pack } from "../data/products";
 import {
   authClient,
@@ -14,6 +14,7 @@ import { useStore } from "../lib/store";
 import { CoverArt } from "../components/CoverArt";
 import { Markdown } from "../components/Markdown";
 import { OrderLine } from "../components/OrderLine";
+import { RowsSkeleton } from "../components/Pending";
 import { Shell } from "../components/Shell";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -43,6 +44,7 @@ export default function Checkout() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dropped, setDropped] = useState(0);
 
   const items = store.cart
     .map((id) => packs.find((p) => p.id === id))
@@ -50,10 +52,30 @@ export default function Checkout() {
   const total = items.reduce((sum, p) => sum + p.price, 0);
   const email = session?.user?.email ?? "";
 
+  // A pack can leave the catalog while it sits in someone's cart. Drop the id so
+  // the header badge, this list and the total agree — and say so, because a
+  // silently vanishing line reads as a lost order.
+  useEffect(() => {
+    if (!store.hydrated) return;
+    const known = new Set(packs.map((p) => p.id));
+    const stale = store.cart.filter((id) => !known.has(id));
+    if (stale.length === 0) return;
+    stale.forEach((id) => store.removeFromCart(id));
+    setDropped((n) => n + stale.length);
+  }, [store, packs]);
+
+  const droppedNote =
+    dropped > 0 ? (
+      <p className="mt-3 text-[13px] text-dim" role="status">
+        {dropped === 1 ? "One pack" : `${dropped} packs`} left your cart —{" "}
+        {dropped === 1 ? "it's" : "they're"} no longer on sale.
+      </p>
+    ) : null;
+
   if (!store.hydrated || (step === "details" && sessionPending)) {
     return (
       <Shell>
-        <p className="label-caps py-16 text-center">reading session…</p>
+        <RowsSkeleton count={3} />
       </Shell>
     );
   }
@@ -75,7 +97,7 @@ export default function Checkout() {
             {order.status === "paid" ? (
               <>
                 and it&apos;s already paid, so everything it unlocks is in{" "}
-                <Link to="/library" className="text-accent underline underline-offset-4">
+                <Link to="/library" className="text-accent-text underline underline-offset-4">
                   your library
                 </Link>{" "}
                 now.
@@ -83,7 +105,7 @@ export default function Checkout() {
             ) : (
               <>
                 and your receipt is with us. We check transfers by hand — the files unlock in{" "}
-                <Link to="/library" className="text-accent underline underline-offset-4">
+                <Link to="/library" className="text-accent-text underline underline-offset-4">
                   your library
                 </Link>{" "}
                 once we confirm.
@@ -131,6 +153,7 @@ export default function Checkout() {
             <p className="mx-auto mt-2 max-w-[44ch] text-[14px] text-dim">
               Nothing loaded yet — the catalog is one click away.
             </p>
+            {droppedNote}
             <Link to="/catalog" className="btn btn-primary mt-8">
               shop the catalog
             </Link>
@@ -146,6 +169,7 @@ export default function Checkout() {
         <p className="mt-2 max-w-[56ch] text-[14.5px] text-dim">
           One price per pack. Everything here unlocks in your library the moment the order locks.
         </p>
+        {droppedNote}
 
         <ul className="mt-8">
           {items.map((p) => (
@@ -160,12 +184,13 @@ export default function Checkout() {
                 <div className="min-w-0">
                   <Link
                     to={`/pack/${p.slug}`}
-                    className="font-display text-lg font-bold text-ink hover:text-accent"
+                    className="font-display text-lg font-bold text-ink hover:text-accent-text"
                   >
                     {p.name}
                   </Link>
                   <div className="label-caps mt-0.5 truncate">
-                    {p.formats.join(" · ")} · {p.size}
+                    {[p.formats.join(" · "), p.size].filter(Boolean).join(" · ") ||
+                      "file list pending"}
                   </div>
                 </div>
               </div>
@@ -173,7 +198,7 @@ export default function Checkout() {
                 <span className="font-display text-xl font-bold price-display text-ink">{formatPrice(p.price)}</span>
                 <button
                   type="button"
-                  className="label-caps inline-flex items-center gap-1.5 hover:!text-danger"
+                  className="label-caps inline-flex min-h-11 items-center gap-1.5 hover:!text-danger"
                   onClick={() => store.removeFromCart(p.id)}
                   aria-label={`Remove ${p.name} from cart`}
                 >
@@ -259,7 +284,9 @@ export default function Checkout() {
         paymentReference: ref,
         screenshotKey,
       });
-      await store.refreshOrders();
+      // the order exists now: a shelf refresh that fails must not read as an
+      // order that failed (the library route re-reads on entry anyway)
+      await store.refreshOrders().catch(() => []);
       store.clearCart();
       setOrder(placed);
       setStep("done");
@@ -286,7 +313,7 @@ export default function Checkout() {
           {total === 0 ? (
             <>
               free — it unlocks in{" "}
-              <Link to="/library" className="text-accent">
+              <Link to="/library" className="text-accent-text">
                 your library
               </Link>{" "}
               right away.
@@ -294,7 +321,7 @@ export default function Checkout() {
           ) : (
             <>
               files unlock in{" "}
-              <Link to="/library" className="text-accent">
+              <Link to="/library" className="text-accent-text">
                 your library
               </Link>{" "}
               once we confirm your transfer.
@@ -365,7 +392,7 @@ export default function Checkout() {
                     type="file"
                     required
                     accept="image/png,image/jpeg,image/webp"
-                    className="field file:me-3 file:rounded-md file:border-0 file:bg-accent/15 file:px-3 file:py-2.5 file:font-chrome file:text-[12px] file:font-bold file:tracking-wide file:text-accent"
+                    className="field file:me-3 file:rounded-md file:border-0 file:bg-accent/15 file:px-3 file:py-2.5 file:font-chrome file:text-[12px] file:font-bold file:tracking-wide file:text-accent-text"
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                   />
                   <span className="label-caps mt-2 block">
@@ -388,7 +415,7 @@ export default function Checkout() {
               {supportEmail && (
                 <p className="text-[13px] text-dim">
                   Stuck? Write{" "}
-                  <a href={`mailto:${supportEmail}`} className="text-accent">
+                  <a href={`mailto:${supportEmail}`} className="text-accent-text">
                     {supportEmail}
                   </a>{" "}
                   and we'll sort the order by hand.
@@ -399,7 +426,7 @@ export default function Checkout() {
 
           <div className="flex flex-wrap items-center gap-3">
             {(paymentInstructions || total === 0) && (
-              <button type="submit" className="btn btn-accent" disabled={busy}>
+              <button type="submit" className="btn btn-accent" disabled={busy} data-busy={busy || undefined}>
                 {busy ? "locking…" : `place order — ${formatPrice(total)}`}
               </button>
             )}

@@ -142,8 +142,8 @@ export default function AdminSettings() {
 
       <form onSubmit={save} className="mt-6 space-y-6">
         {TEXT_FIELDS.map((f) => (
-          <section key={f.key} className="panel rounded-2xl p-6" aria-labelledby={`set-${f.key}`}>
-            <h2 id={`set-${f.key}`} className="text-[13px] font-semibold text-ink">
+          <section key={f.key} className="panel rounded-2xl p-6" aria-labelledby={`set-${f.key}-label`}>
+            <h2 id={`set-${f.key}-label`} className="text-[13px] font-semibold text-ink">
               {f.label}
             </h2>
             {f.kind === "textarea" ? (

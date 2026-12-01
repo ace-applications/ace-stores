@@ -2,18 +2,21 @@ import type { Route } from "./+types/admin._index";
 import { useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { formatPrice } from "../data/products";
-import { adminApproveOrder, adminOrders, adminProductsList, adminRejectOrder } from "../lib/admin-api";
+import { adminApproveOrder, adminOrders, adminRejectOrder, adminStats } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
 import { useConfirm, useToast } from "../components/admin-ux";
 
-/** Overview = the desk's two list endpoints read as-is; every stat is computed
- *  client-side, so the dashboard costs zero backend work. */
+/** Overview = counted where the data lives; lists are paged, so the dashboard
+ *  reads totals and only the queue it displays. */
 export async function clientLoader() {
   try {
-    const [orders, products] = await Promise.all([adminOrders(), adminProductsList()]);
-    return { orders, products, error: false } as const;
+    const [stats, pending] = await Promise.all([
+      adminStats(),
+      adminOrders({ status: "pending_payment", limit: 5 }),
+    ]);
+    return { stats, pending: pending.rows, pendingTotal: pending.total, error: false } as const;
   } catch {
-    return { orders: [], products: [], error: true } as const;
+    return { stats: null, pending: [], pendingTotal: 0, error: true } as const;
   }
 }
 
@@ -47,16 +50,14 @@ export function HydrateFallback() {
 }
 
 export default function AdminOverview() {
-  const { orders, products, error } = useLoaderData<typeof clientLoader>();
+  const { stats, pending, pendingTotal, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const { ask, dialog } = useConfirm();
   const { show, toast } = useToast();
 
-  const pending = orders.filter((o) => o.status === "pending_payment");
-  const paid = orders.filter((o) => o.status === "paid");
-  const drafts = products.filter((p) => !p.published);
+  const drafts = stats?.products.drafts ?? 0;
 
   /** every mutation: run, then refresh the loader's data in place */
   async function run(fn: () => Promise<unknown>, done?: string) {
@@ -99,27 +100,27 @@ export default function AdminOverview() {
           <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div className="panel rounded-2xl p-5">
               <div className="label-caps">Awaiting payment check</div>
-              <div className="tnum mt-2 font-display text-3xl font-bold text-ink" aria-live={pending.length > 0 ? "polite" : undefined}>
-                {pending.length}
+              <div className="tnum mt-2 font-display text-3xl font-bold text-ink" aria-live={pendingTotal > 0 ? "polite" : undefined}>
+                {pendingTotal}
               </div>
             </div>
             <div className="panel rounded-2xl p-5">
               <div className="label-caps">Collected (paid)</div>
               <div className="tnum mt-2 font-display text-3xl font-bold text-ink">
-                {formatPrice(paid.reduce((sum, o) => sum + o.totalPrice, 0))}
+                {formatPrice(stats?.orders.revenue ?? 0)}
               </div>
             </div>
             <div className="panel rounded-2xl p-5">
               <div className="label-caps">Products live</div>
               <div className="tnum mt-2 font-display text-3xl font-bold text-ink">
-                {products.length - drafts.length}
-                {drafts.length > 0 && <span className="label-caps ms-3 align-middle">+{drafts.length} drafts</span>}
+                {stats?.products.published ?? 0}
+                {drafts > 0 && <span className="label-caps ms-3 align-middle">+{drafts} drafts</span>}
               </div>
             </div>
             <div className="panel rounded-2xl p-5">
               <div className="label-caps">Files attached</div>
               <div className="tnum mt-2 font-display text-3xl font-bold text-ink">
-                {products.reduce((n, p) => n + p.files.length, 0)}
+                {stats?.products.files ?? 0}
               </div>
             </div>
           </div>
@@ -136,11 +137,11 @@ export default function AdminOverview() {
             {actionError && (
               <p className="mt-4 text-[13px] text-danger" role="alert">{actionError}</p>
             )}
-            {pending.length === 0 ? (
+            {pendingTotal === 0 ? (
               <p className="mt-4 text-dim">Nothing waiting — the desk is clear.</p>
             ) : (
               <ul className="mt-4 divide-y divide-hairline">
-                {pending.slice(0, 5).map((o) => (
+                {pending.map((o) => (
                   <li key={o.id} className="flex flex-wrap items-center gap-3 py-3">
                     <Link to={`/admin/orders/${o.id}`} className="font-display font-bold text-ink">
                       #{o.id}
@@ -171,8 +172,8 @@ export default function AdminOverview() {
                 ))}
               </ul>
             )}
-            {pending.length > 5 && (
-              <p className="mt-3 label-caps text-dim">+{pending.length - 5} more waiting — see all orders</p>
+            {pendingTotal > pending.length && (
+              <p className="mt-3 label-caps text-dim">+{pendingTotal - pending.length} more waiting — see all orders</p>
             )}
           </section>
 

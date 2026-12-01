@@ -1,27 +1,40 @@
 import type { Route } from "./+types/admin.orders._index";
-import { useDeferredValue, useState } from "react";
-import { Link, useLoaderData, useRevalidator } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLoaderData, useRevalidator, useSearchParams, type ShouldRevalidateFunctionArgs } from "react-router";
 import { formatDate, formatPrice } from "../data/products";
-import { adminApproveOrder, adminOrders, adminRejectOrder, adminRevokeOrder } from "../lib/admin-api";
+import {
+  adminApproveOrder,
+  adminOrders,
+  adminRejectOrder,
+  adminRevokeOrder,
+  adminStats,
+} from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
 import { useConfirm, useToast } from "../components/admin-ux";
 
-/** clientLoader mutations are explicit revalidate() calls (no router-driven
- *  refetch of these arrays), so conditional shouldRevalidate is a no-op here —
- *  but the export keeps the desk's revalidation philosophy in one place:
- *  navigation-driven refetch is opt-in, mutation-driven refetch is manual. */
-export function shouldRevalidate() {
-  return false;
+const PAGE = 10;
+
+/** Only a change to the query refetches: mutations call revalidate() on
+ *  purpose, and nothing else should re-run this read. */
+export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
+  return currentUrl.search !== nextUrl.search;
 }
 
-/** Fetches ALL orders once; status chips and search filter client-side — the
- *  full arrays are small and it keeps chip counts free. */
-export async function clientLoader() {
+/** One page of the queue. Status and search are the service's job now — a
+ *  client-side filter would only see the page that happens to be loaded. */
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  const params = new URL(request.url).searchParams;
+  const status = params.get("status") ?? "all";
+  const q = params.get("q") ?? "";
+  const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
   try {
-    const orders = await adminOrders();
-    return { orders, error: false } as const;
+    const [orders, stats] = await Promise.all([
+      adminOrders({ status, q, limit: PAGE, offset: page * PAGE }),
+      adminStats(),
+    ]);
+    return { orders: orders.rows, total: orders.total, stats, status, q, page, error: false } as const;
   } catch {
-    return { orders: [], error: true } as const;
+    return { orders: [], total: 0, stats: null, status, q, page, error: true } as const;
   }
 }
 
@@ -66,18 +79,37 @@ function statusLabel(s: string) {
 }
 
 export default function AdminOrdersIndex() {
-  const { orders, error } = useLoaderData<typeof clientLoader>();
+  const { orders, total, stats, status: current, q, page, error } =
+    useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
-  const [current, setCurrent] = useState<string>("all");
-  const [search, setSearch] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = useState(q);
   const [busy, setBusy] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { ask, dialog } = useConfirm();
   const { show, toast } = useToast();
 
-  function setStatus(s: string) {
-    setCurrent(s);
-  }
+  /** the URL is the query: filters and paging survive a reload and a back */
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setSearchParams(next, { replace: true });
+  };
+
+  // typing waits for a pause: every keystroke would otherwise be a query
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const trimmed = search.trim();
+      if (trimmed !== q) setParam("q", trimmed || null);
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setParam is URL state, not a value
+  }, [search, q]);
+
+  const statusCount = (s: string) =>
+    stats ? ((stats.orders as Record<string, number>)[s] ?? 0) : 0;
 
   /** every mutation: run, swipe the row optimistically, then refresh */
   async function run(id: number, target: string, fn: () => Promise<unknown>, done?: string) {
@@ -127,16 +159,8 @@ export default function AdminOrdersIndex() {
       action: () => void run(id, "revoked", () => adminRevokeOrder(id)),
     });
 
-  const needle = useDeferredValue(search).trim().toLowerCase();
-  // the needle trails the keystrokes by one interruptible render — typing never
-  // waits on the filter pass over the full list (React's SWR-like pattern)
-  const matching = displayed.filter((o) => {
-    if (current !== "all" && o.status !== current) return false;
-    if (!needle) return true;
-    const haystack = `#${o.id} ${o.paymentReference ?? ""} ${o.user.email} ${o.user.name ?? ""}`;
-    return haystack.toLowerCase().includes(needle);
-  });
-  const count = (s: string) => displayed.filter((o) => s === "all" || o.status === s).length;
+  const count = statusCount;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE));
 
   return (
     <>
@@ -163,7 +187,7 @@ export default function AdminOrdersIndex() {
             className="chip tnum"
             data-on={current === s}
             aria-pressed={current === s}
-            onClick={() => setStatus(s)}
+            onClick={() => setParam("status", s === "all" ? null : s)}
           >
             {statusLabel(s)} ({count(s)})
           </button>
@@ -183,15 +207,15 @@ export default function AdminOrdersIndex() {
       )}
 
       <div className="desk-orders mt-6 space-y-4" aria-busy={busy !== null}>
-        {!error && matching.length === 0 ? (
+        {!error && displayed.length === 0 ? (
           <div className="panel rounded-2xl p-6">
-            <p className="text-dim">{needle ? "No orders match that search." : current === "all" ? "No orders yet." : `No ${statusLabel(current)} orders yet.`}</p>
+            <p className="text-dim">{q ? "No orders match that search." : current === "all" ? "No orders yet." : `No ${statusLabel(current)} orders yet.`}</p>
             <p className="label-caps mt-2">
-              {current === "pending_payment" && !needle ? "buyers reaching checkout appear here with their payment screenshot" : "try a different filter or search"}
+              {current === "pending_payment" && !q ? "buyers reaching checkout appear here with their payment screenshot" : "try a different filter or search"}
             </p>
           </div>
         ) : (
-          matching.map((o) => (
+          displayed.map((o) => (
             <article key={o.id} className="panel card-lift rounded-2xl p-5 sm:p-6" style={{ contentVisibility: "auto" }} aria-busy={busy === o.id}>
               <header className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
@@ -201,7 +225,7 @@ export default function AdminOrdersIndex() {
                   </div>
                   {o.user.name && <div className="text-[13.5px] text-dim">{o.user.name}</div>}
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <div className="font-display text-xl font-bold price-display text-ink">{formatPrice(o.totalPrice)}</div>
                   <div className="label-caps mt-1">{statusLabel(o.status)}</div>
                   {o.paymentReference && (
@@ -247,6 +271,32 @@ export default function AdminOrdersIndex() {
           ))
         )}
       </div>
+
+      {total > PAGE && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <span className="label-caps tnum">
+            orders {page * PAGE + 1}–{page * PAGE + orders.length} of {total}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={page === 0}
+              onClick={() => setParam("page", String(page - 1))}
+            >
+              previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={page + 1 >= pageCount}
+              onClick={() => setParam("page", String(page + 1))}
+            >
+              next
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

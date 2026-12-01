@@ -83,7 +83,7 @@ export default function Policies() {
         )}
 
         <p className="mt-16 text-[13.5px] text-dim">
-          Questions about any of this — <Link to="/account" className="text-accent">your account page</Link>{" "}
+          Questions about any of this — <Link to="/account" className="text-accent-text">your account page</Link>{" "}
           carries the support contact.
         </p>
       </div>

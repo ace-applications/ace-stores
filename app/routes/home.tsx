@@ -50,7 +50,9 @@ export default function Home() {
   const { packs, error } = useLoaderData<typeof loader>();
   const store = useStore();
   const { addToCart } = store;
-  const featured = packs[0];
+  // Hero shows merchandise that can show itself: the first pack with a real
+  // demo, so the featured slot never advertises a player it cannot play.
+  const featured = packs.find((p) => p.preview) ?? packs[0];
   const inCart = featured ? store.cart.includes(featured.id) : false;
   const owned = featured ? store.hydrated && store.inLibrary(featured.productId) : false;
   const [playingFeatured, setPlayingFeatured] = useState(false);
@@ -71,8 +73,9 @@ export default function Home() {
     }
   };
 
-  const videoTile = packs.find((p) => p.family === "video");
-  const audioTile = packs.find((p) => p.family === "audio");
+  // Tiles show real merchandise: a pack that actually ships the files it names.
+  const videoTile = packs.find((p) => p.family === "video" && p.formats.length > 0);
+  const audioTile = packs.find((p) => p.family === "audio" && p.formats.length > 0);
   const videoCount = packs.filter((p) => p.family === "video").length;
   const audioCount = packs.filter((p) => p.family === "audio").length;
   const tiles = [
@@ -85,12 +88,12 @@ export default function Home() {
       {/* ——— hero: the claim + the featured pack ————————————— */}
       <section className="grid items-center gap-10 pt-14 pb-16 lg:grid-cols-[7fr_5fr] lg:pt-20">
         <div className="rise-in">
-          <h1 className="font-display text-[clamp(2.8rem,6vw,5.4rem)] leading-[0.98] font-extrabold tracking-[-0.03em] text-ink uppercase">
+          <h1 className="font-display text-[clamp(2.4rem,6vw,5.4rem)] leading-[0.98] font-extrabold tracking-[-0.03em] text-ink uppercase">
             Transitions.
             <br />
             Sounds.
             <br />
-            <span className="text-accent">Made by ACE.</span>
+            <span className="text-accent-text">Made by ACE.</span>
           </h1>
           <p className="mt-6 max-w-[52ch] text-[15px] leading-relaxed text-dim">
             Video transition packs and audio assets for creators — produced in house, sold at one
@@ -162,11 +165,11 @@ export default function Home() {
           <div className="mt-5 flex flex-wrap items-center gap-2.5">
             {inCart ? (
               <Link to="/checkout" className="btn btn-accent">
-                in cart → checkout
+                in cart — checkout
               </Link>
             ) : owned ? (
               <Link to="/library" className="btn btn-accent">
-                in your library →
+                in your library
               </Link>
             ) : (
               <button type="button" className="btn btn-accent" onClick={() => addToCart(featured.id)}>
@@ -203,8 +206,8 @@ export default function Home() {
                 <div className="mt-1 font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">
                   {tile.title}
                 </div>
-                <span className="mt-2 inline-block font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent uppercase">
-                  discover →
+                <span className="mt-2 inline-block font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent-text uppercase">
+                  discover
                 </span>
               </div>
             </Link>
@@ -221,7 +224,7 @@ export default function Home() {
           <span className="label-caps tnum">{packs.length} packs · one price each</span>
         </div>
         {packs.length > 0 ? (
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {packs.map((p, i) => (
               <PackCard key={p.id} pack={p} delay={Math.min(i, 7) * 50} />
             ))}
@@ -246,7 +249,7 @@ export default function Home() {
               key={t.label}
               className="grid gap-2 border-t border-hairline py-6 sm:grid-cols-[240px_1fr] sm:gap-8"
             >
-              <dt className="font-chrome text-[13px] font-bold tracking-[0.09em] text-accent uppercase">
+              <dt className="font-chrome text-[13px] font-bold tracking-[0.09em] text-accent-text uppercase">
                 {t.label}
               </dt>
               <dd className="max-w-[68ch] text-[15px] leading-relaxed text-dim">{t.text}</dd>

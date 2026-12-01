@@ -108,7 +108,7 @@ export default function SignIn() {
             {mode === "up" ? (
               <span className="label-caps mt-1 block">8 characters minimum</span>
             ) : (
-              <Link to="/forgot-password" className="label-caps mt-1 block text-accent hover:text-ink">
+              <Link to="/forgot-password" className="label-caps mt-1 block text-accent-text hover:text-ink">
                 forgot password?
               </Link>
             )}
@@ -120,7 +120,7 @@ export default function SignIn() {
             </p>
           )}
 
-          <button type="submit" className="btn btn-accent w-full" disabled={busy}>
+          <button type="submit" className="btn btn-accent w-full" disabled={busy} data-busy={busy || undefined}>
             {busy ? "…" : mode === "in" ? "sign in" : "create account"}
           </button>
         </form>
@@ -139,7 +139,7 @@ export default function SignIn() {
           <span className="label-caps">{mode === "in" ? "no account yet?" : "already have one?"}</span>
           <button
             type="button"
-            className="font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent uppercase hover:text-ink"
+            className="font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent-text uppercase hover:text-ink"
             onClick={() => {
               setMode(mode === "in" ? "up" : "in");
               setError(null);

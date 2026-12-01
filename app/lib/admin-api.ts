@@ -1,4 +1,4 @@
-import { api, type OrderShape, type ProductShape } from "./api";
+import { api, apiPage, type OrderShape, type Page, type ProductShape } from "./api";
 
 /**
  * Admin desk endpoints. Every wrapper takes an optional `Request` and
@@ -9,9 +9,41 @@ export interface AdminOrder extends OrderShape {
   screenshotUrl: string | null;
 }
 
-export function adminOrders(status?: string, req?: Request): Promise<AdminOrder[]> {
-  const q = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
-  return api<AdminOrder[]>(`/admin/orders${q}`, undefined, req);
+export interface AdminOrderQuery {
+  status?: string;
+  q?: string;
+  offset?: number;
+  limit?: number;
+}
+
+/** One page of the queue; the desk's chips and totals come from `adminStats`. */
+export function adminOrders(opts: AdminOrderQuery = {}, req?: Request): Promise<Page<AdminOrder>> {
+  const params = new URLSearchParams();
+  if (opts.status && opts.status !== "all") params.set("status", opts.status);
+  if (opts.q) params.set("q", opts.q);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  return apiPage<AdminOrder>(`/admin/orders${qs ? `?${qs}` : ""}`, req);
+}
+
+export interface AdminStats {
+  orders: {
+    all: number;
+    pending_payment: number;
+    paid: number;
+    rejected: number;
+    expired: number;
+    revoked: number;
+    revenue: number;
+  };
+  products: { total: number; published: number; drafts: number; files: number };
+}
+
+/** Counters for the desk: computed in the database, so nothing here needs a
+ *  list route to download a table. */
+export function adminStats(req?: Request): Promise<AdminStats> {
+  return api<AdminStats>("/admin/stats", undefined, req);
 }
 
 export function adminOrder(id: number, req?: Request): Promise<AdminOrder> {
@@ -102,11 +134,25 @@ export function adminDeleteFile(fileId: number, req?: Request): Promise<{ ok: bo
 export interface AdminTag {
   id: number;
   name: string;
+  /** how many products carry this tag — the desk's usage column */
+  productCount: number;
 }
 
-/** Admin list — includes drafts; the public /products filters them out. */
-export function adminProductsList(req?: Request): Promise<ProductShape[]> {
-  return api<ProductShape[]>("/admin/products", undefined, req);
+/** Admin list page — includes drafts; the public /products filters them out. */
+export function adminProductsPage(
+  opts: { offset?: number; limit?: number; q?: string } = {},
+  req?: Request,
+): Promise<Page<ProductShape>> {
+  const params = new URLSearchParams();
+  params.set("limit", String(opts.limit ?? 20));
+  if (opts.offset) params.set("offset", String(opts.offset));
+  if (opts.q) params.set("q", opts.q);
+  return apiPage<ProductShape>(`/admin/products?${params.toString()}`, req);
+}
+
+/** Single read for the editor: it used to download the whole product list. */
+export function adminProduct(id: number, req?: Request): Promise<ProductShape> {
+  return api<ProductShape>(`/admin/products/${id}`, undefined, req);
 }
 
 export function adminTags(req?: Request): Promise<AdminTag[]> {

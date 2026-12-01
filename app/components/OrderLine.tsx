@@ -34,7 +34,7 @@ export function OrderLine({
           {pack ? (
             <Link
               to={`/pack/${pack.slug}`}
-              className="font-display text-lg font-bold text-ink hover:text-accent"
+              className="font-display text-lg font-bold text-ink hover:text-accent-text"
             >
               {item.title}
             </Link>
@@ -106,7 +106,9 @@ function FileDownloads({ order, pack }: { order: OrderShape; pack: Pack | undefi
               }
             }}
           >
-            {f.name}
+            <span className="block max-w-[14rem] truncate" title={f.name}>
+              {f.name}
+            </span>
           </button>
         ))}
       </div>

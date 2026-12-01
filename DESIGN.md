@@ -12,6 +12,7 @@ colors:
   label-faint: "#808089"
   accent: "#8b5cf6"
   accent-soft: "#a78bfa"
+  accent-text: "#a78bfa"
   danger: "#ff5470"
 typography:
   display:
@@ -130,6 +131,7 @@ A commercial dark palette where color is either neutral chrome or the accent voi
 ### Primary
 - **Violet Accent** (#8b5cf6): the single accent — active states, playing badges, order-locked, "discover" links. Used sparingly; its scarcity is the point.
 - **Accent Soft** (#a78bfa): hover lift of the accent, nothing else.
+- **Accent Text** (#a78bfa): the accent whenever it is small copy on a panel. `#8b5cf6` on `#131519` is 4.32:1 — under AA — so text uses this lighter tint while fills and borders keep the base violet.
 
 ### Neutral
 - **Ground** (#0b0c10): the page field, always.
@@ -140,6 +142,8 @@ A commercial dark palette where color is either neutral chrome or the accent voi
 
 ### Named Rules
 **The One-Accent Rule.** Violet is the only accent. It marks what is live, active, or chosen — never decoration, never a second color voice.
+
+**The Two-Tone Accent Rule.** `#8b5cf6` fills, borders and focus rings; `accent-text` (`#a78bfa`) for accent-coloured text, which keeps small copy above 4.5:1 on every surface.
 
 **The Cover-Carries-Color Rule.** Product color lives in the cover art (duotone hues: violet, cyan, orange, magenta, blue, lime). Chrome stays neutral so the catalog reads like a record-shop wall.
 

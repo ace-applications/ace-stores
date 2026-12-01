@@ -28,7 +28,9 @@ Primary backend source of truth: `ace-backend/docs/frontend-handoff.md` (+ `ace-
 
 ## Backend contract (admin-relevant surface)
 
-All paths relative to `API_BASE`. Prices are **integer EGP** (no piastres). **No pagination anywhere** — list endpoints return full arrays.
+All paths relative to `API_BASE`. Prices are **integer EGP** (no piastres).
+
+**Paging.** Every list endpoint takes `?limit=&offset=` (`limit` 1–200, optional). The body is still a plain array; the unpaged size is in the `X-Total-Count` header. Omit both to get everything. Counters come from `GET /admin/stats` — never from the page.
 
 ### Admin endpoints (session + `role === "admin"`)
 

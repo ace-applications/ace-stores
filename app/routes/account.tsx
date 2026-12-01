@@ -5,6 +5,7 @@ import { authClient, api, settings, type AppSettings } from "../lib/api";
 import { friendlyError } from "../lib/errors";
 import { useStore } from "../lib/store";
 import { Shell } from "../components/Shell";
+import { RowsSkeleton } from "../components/Pending";
 import { useConfirm } from "../components/admin-ux";
 
 export function meta({}: Route.MetaArgs) {
@@ -43,14 +44,18 @@ function useAct(refreshSessions: () => Promise<void>) {
 function ProfileSection({ user, supportEmail }: { user: { name: string; email: string }; supportEmail?: string }) {
   const [name, setName] = useState(() => user.name);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const next = name.trim();
     if (!next || next === user.name) return;
     setBusy(true);
+    setError(null);
     try {
       await authClient.updateUser({ name: next });
+    } catch (err) {
+      setError(friendlyError(err, "We couldn't save your name. Try again in a moment."));
     } finally {
       setBusy(false);
     }
@@ -73,12 +78,17 @@ function ProfileSection({ user, supportEmail }: { user: { name: string; email: s
         <p className="mt-2 text-[12.5px] text-dim">
           Email address: changes need a verification email, which we don't send yet — write{" "}
           {supportEmail ? (
-            <a className="text-accent" href={`mailto:${supportEmail}`}>{supportEmail}</a>
+            <a className="text-accent-text" href={`mailto:${supportEmail}`}>{supportEmail}</a>
           ) : (
             "us"
           )}{" "}
           and we'll move the account by hand.
         </p>
+        {error && (
+          <p className="mt-2 text-[13px] text-danger" role="alert">
+            {error}
+          </p>
+        )}
         <button
           type="submit"
           className="btn btn-primary mt-4"
@@ -146,7 +156,7 @@ function SecuritySection({ sessions, currentToken, onAct, busy }: {
           <ul className="mt-3 text-[13px] text-dim" aria-label="Active sessions">
             {sessions.map((s) => (
               <li key={s.token} className="border-b border-hairline py-2">
-                <span className="truncate">{s.userAgent ?? "unknown device"}</span>
+                <span className="block truncate">{s.userAgent ?? "unknown device"}</span>
                 <span className="tnum block text-[12px] text-faint">
                   {s.ipAddress ? `from ${s.ipAddress} · ` : ""}
                   {s.token === currentToken ? "this device" : "other device"}
@@ -217,13 +227,13 @@ function DataSection({ user, store, supportEmail, hasPolicies, onAct, busy, onDe
       </p>
       <div className="mt-4 border-t border-hairline pt-4 text-[13.5px] text-dim">
         {supportEmail ? (
-          <>Need a human? <a className="text-accent" href={`mailto:${supportEmail}`}>{supportEmail}</a>.</>
+          <>Need a human? <a className="text-accent-text" href={`mailto:${supportEmail}`}>{supportEmail}</a>.</>
         ) : (
           <>Need a human? The support address isn't published yet.</>
         )}
         {hasPolicies && (
           <p className="mt-2">
-            <Link to="/policies" className="text-accent">store policies</Link>
+            <Link to="/policies" className="text-accent-text">store policies</Link>
           </p>
         )}
       </div>
@@ -272,7 +282,7 @@ export default function Account() {
   if (isPending) {
     return (
       <Shell>
-        <p className="label-caps py-16 text-center">reading session…</p>
+        <RowsSkeleton count={2} />
       </Shell>
     );
   }

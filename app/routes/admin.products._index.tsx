@@ -1,16 +1,37 @@
 import type { Route } from "./+types/admin.products._index";
-import { useDeferredValue, useState } from "react";
-import { Link, useLoaderData, useRevalidator } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLoaderData, useRevalidator, useSearchParams, type ShouldRevalidateFunctionArgs } from "react-router";
 import { formatPrice } from "../data/products";
-import { adminProductsList } from "../lib/admin-api";
+import { adminProductsPage, adminStats } from "../lib/admin-api";
 
-/** Product index: one compact row per pack; the heavy editing lives on
- *  /admin/products/:id so this page stays scannable as the catalog grows. */
-export async function clientLoader() {
+const PAGE = 20;
+
+/** Only a change to the query refetches; mutations revalidate on purpose. */
+export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
+  return currentUrl.search !== nextUrl.search;
+}
+
+/** Product index: one compact row per pack, one page at a time; the heavy
+ *  editing lives on /admin/products/:id. */
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  const params = new URL(request.url).searchParams;
+  const q = params.get("q") ?? "";
+  const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
   try {
-    return { products: await adminProductsList(), error: false } as const;
+    const [products, stats] = await Promise.all([
+      adminProductsPage({ q, limit: PAGE, offset: page * PAGE }),
+      adminStats(),
+    ]);
+    return {
+      products: products.rows,
+      total: products.total,
+      drafts: stats.products.drafts,
+      q,
+      page,
+      error: false,
+    } as const;
   } catch {
-    return { products: [], error: true } as const;
+    return { products: [], total: 0, drafts: 0, q, page, error: true } as const;
   }
 }
 
@@ -42,17 +63,30 @@ export function HydrateFallback() {
 }
 
 export default function AdminProductsIndex() {
-  const { products, error } = useLoaderData<typeof clientLoader>();
+  const { products, total, drafts, q, page, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
-  const [search, setSearch] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = useState(q);
 
-  // the needle trails the keystrokes by one interruptible render — typing
-  // never waits on the filter pass (same pattern as the orders desk)
-  const needle = useDeferredValue(search).trim().toLowerCase();
-  const matching = needle
-    ? products.filter((p) => `${p.title} ${p.tags.map((t) => t.name).join(" ")}`.toLowerCase().includes(needle))
-    : products;
-  const drafts = products.filter((p) => !p.published).length;
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setSearchParams(next, { replace: true });
+  };
+
+  // typing waits for a pause: every keystroke would otherwise be a query
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const trimmed = search.trim();
+      if (trimmed !== q) setParam("q", trimmed || null);
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setParam is URL state, not a value
+  }, [search, q]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE));
 
   return (
     <>
@@ -66,7 +100,7 @@ export default function AdminProductsIndex() {
             <span className="sr-only">Search products</span>
             <input
               className="w-full bg-transparent text-ink outline-none"
-              placeholder="Search title, tag…"
+              placeholder="Search title…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -83,13 +117,13 @@ export default function AdminProductsIndex() {
       )}
 
       <div className="mt-6 space-y-3" aria-busy={error}>
-        {!error && matching.length === 0 ? (
+        {!error && products.length === 0 ? (
           <div className="panel rounded-2xl p-6">
-            <p className="text-dim">{needle ? "No products match that search." : "No products yet."}</p>
+            <p className="text-dim">{q ? "No products match that search." : "No products yet."}</p>
             <p className="label-caps mt-2">create one with “new product”, then attach files and a cover</p>
           </div>
         ) : (
-          matching.map((p) => (
+          products.map((p) => (
             <Link
               key={p.id}
               to={`/admin/products/${p.id}`}
@@ -119,6 +153,32 @@ export default function AdminProductsIndex() {
           ))
         )}
       </div>
+
+      {total > PAGE && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <span className="label-caps tnum">
+            products {page * PAGE + 1}–{page * PAGE + products.length} of {total}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={page === 0}
+              onClick={() => setParam("page", String(page - 1))}
+            >
+              previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={page + 1 >= pageCount}
+              onClick={() => setParam("page", String(page + 1))}
+            >
+              next
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

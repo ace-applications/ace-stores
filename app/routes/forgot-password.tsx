@@ -74,12 +74,12 @@ export default function ForgotPassword() {
                   {error}
                 </p>
               )}
-              <button type="submit" className="btn btn-accent w-full" disabled={busy}>
+              <button type="submit" className="btn btn-accent w-full" disabled={busy} data-busy={busy || undefined}>
                 {busy ? "…" : "send the link"}
               </button>
             </form>
             <div className="mt-6 border-t border-hairline pt-5">
-              <Link to="/sign-in" className="font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent uppercase hover:text-ink">
+              <Link to="/sign-in" className="font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent-text uppercase hover:text-ink">
                 back to sign in
               </Link>
             </div>

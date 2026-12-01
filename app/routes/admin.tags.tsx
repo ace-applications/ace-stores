@@ -1,20 +1,17 @@
 import type { Route } from "./+types/admin.tags";
 import { useState } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
-import { adminCreateTag, adminDeleteTag, adminProductsList, adminRenameTag, adminTags, type AdminTag } from "../lib/admin-api";
+import { adminCreateTag, adminDeleteTag, adminRenameTag, adminTags, type AdminTag } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
 import { useConfirm, useToast } from "../components/admin-ux";
 
-/** Tag registry: create, rename, retire. Product usage counts come free off
- *  the admin product list. */
+/** Tag registry: create, rename, retire. The tag list carries its own usage
+ *  counts, so the desk no longer downloads every product to count them. */
 export async function clientLoader() {
   try {
-    const [tags, products] = await Promise.all([adminTags(), adminProductsList()]);
-    const usage: Record<number, string> = {};
-    for (const p of products) for (const t of p.tags) if (!usage[t.id]) usage[t.id] = p.title;
-    return { tags, usage, error: false } as const;
+    return { tags: await adminTags(), error: false } as const;
   } catch {
-    return { tags: [], usage: {} as Record<number, string>, error: true } as const;
+    return { tags: [], error: true } as const;
   }
 }
 
@@ -42,7 +39,7 @@ export function HydrateFallback() {
 }
 
 export default function AdminTags() {
-  const { tags, usage, error } = useLoaderData<typeof clientLoader>();
+  const { tags, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -156,7 +153,11 @@ export default function AdminTags() {
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 truncate text-ink">{shown(t)}</span>
-                    <span className="label-caps text-dim">{usage[t.id] ? `on “${usage[t.id]}”` : "unused"}</span>
+                    <span className="label-caps text-dim">
+                      {t.productCount === 0
+                        ? "unused"
+                        : `on ${t.productCount} product${t.productCount === 1 ? "" : "s"}`}
+                    </span>
                     <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => startRename(t)}>Rename</button>
                     <button
                       type="button"
