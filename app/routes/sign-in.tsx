@@ -99,10 +99,11 @@ export default function SignIn() {
               required
             />
           </label>
-          <label className="block">
-            <span className="label-caps">password</span>
+          <div className="block">
+            <label htmlFor="sign-in-password" className="label-caps">password</label>
             <div className="mt-1.5 flex gap-2">
               <input
+                id="sign-in-password"
                 type={showPassword ? "text" : "password"}
                 className="field w-full"
                 value={password}
@@ -129,7 +130,7 @@ export default function SignIn() {
                 forgot password?
               </Link>
             )}
-          </label>
+          </div>
 
           {error && (
             <p className="text-[13px] text-danger" role="alert">
