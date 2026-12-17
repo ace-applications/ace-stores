@@ -68,12 +68,19 @@ export interface OrderShape {
  */
 async function request(path: string, init?: RequestInit, req?: Request): Promise<Response> {
   const cookie = req?.headers.get("cookie");
+  const method = (init?.method ?? "GET").toUpperCase();
+  const supplied = (init?.headers ?? {}) as Record<string, string>;
+  const hasContentType = Object.keys(supplied).some((k) => k.toLowerCase() === "content-type");
   const res = await (ssrFetch ?? fetch)(`${API_BASE}${path}`, {
     ...init,
     credentials: "include",
     headers: {
       Accept: "application/json",
-      ...init?.headers,
+      // Writes are JSON-only server-side (CSRF guard); every caller inherits it.
+      ...(method !== "GET" && method !== "HEAD" && !hasContentType
+        ? { "Content-Type": "application/json" }
+        : {}),
+      ...supplied,
       ...(cookie ? { Cookie: cookie } : {}),
     },
   });

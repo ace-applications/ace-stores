@@ -47,15 +47,13 @@ export default function Policies() {
           </div>
         ) : (
           <>
-            <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Policies">
+            <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Policies">
               {SECTIONS.filter((s) => config[s.key]).map((s) => (
                 <button
                   key={s.tab}
                   type="button"
-                  role="tab"
                   id={`tab-${s.tab}`}
-                  aria-selected={tab === s.tab}
-                  aria-controls={`policy-${s.tab}`}
+                  aria-pressed={tab === s.tab}
                   className="chip"
                   data-on={tab === s.tab || undefined}
                   onClick={() => setTab(s.tab)}
@@ -69,11 +67,10 @@ export default function Policies() {
               <section
                 key={current.key}
                 id={`policy-${current.tab}`}
-                role="tabpanel"
-                aria-labelledby={`tab-${current.tab}`}
+                aria-labelledby={`policy-title-${current.tab}`}
                 className="mt-8"
               >
-                <h2 className="font-display text-2xl font-bold text-ink">
+                <h2 id={`policy-title-${current.tab}`} className="font-display text-2xl font-bold text-ink">
                   {current.title}
                 </h2>
                 <Markdown source={config[current.key] ?? null} className="mt-4 max-w-[68ch]" />

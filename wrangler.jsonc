@@ -11,6 +11,12 @@
   "compatibility_flags": ["nodejs_compat"],
   "upload_source_maps": true,
   "observability": { "enabled": true },
+  // Apex and www are two separate Custom Domains, not a wildcard. Both must be
+  // declared here so a deploy never detaches the one added in the dashboard.
+  "routes": [
+    { "pattern": "ace-stores.com", "custom_domain": true },
+    { "pattern": "www.ace-stores.com", "custom_domain": true }
+  ],
   "services": [
     { "binding": "API", "service": "ace-stores-api" }
   ]

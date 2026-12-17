@@ -14,12 +14,15 @@ const GOOGLE_ENABLED = import.meta.env.VITE_ENABLE_GOOGLE_LOGIN === "true";
 export default function SignIn() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const next = searchParams.get("next") || "/";
+  // only allow in-app paths — a crafted ?next=https://… must not redirect off-site
+  const rawNext = searchParams.get("next") ?? "";
+  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
   const { data: session } = authClient.useSession();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +80,7 @@ export default function SignIn() {
               <input
                 className="field mt-1.5 w-full"
                 value={name}
+                maxLength={200}
                 onChange={(e) => setName(e.target.value)}
                 autoComplete="name"
                 required
@@ -89,6 +93,7 @@ export default function SignIn() {
               type="email"
               className="field mt-1.5 w-full"
               value={email}
+              maxLength={200}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
               required
@@ -96,15 +101,27 @@ export default function SignIn() {
           </label>
           <label className="block">
             <span className="label-caps">password</span>
-            <input
-              type="password"
-              className="field mt-1.5 w-full"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === "in" ? "current-password" : "new-password"}
-              minLength={8}
-              required
-            />
+            <div className="mt-1.5 flex gap-2">
+              <input
+                type={showPassword ? "text" : "password"}
+                className="field w-full"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={mode === "in" ? "current-password" : "new-password"}
+                maxLength={200}
+                minLength={8}
+                required
+              />
+              <button
+                type="button"
+                className="btn btn-ghost shrink-0"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "hide" : "show"}
+              </button>
+            </div>
             {mode === "up" ? (
               <span className="label-caps mt-1 block">8 characters minimum</span>
             ) : (
@@ -121,7 +138,7 @@ export default function SignIn() {
           )}
 
           <button type="submit" className="btn btn-accent w-full" disabled={busy} data-busy={busy || undefined}>
-            {busy ? "…" : mode === "in" ? "sign in" : "create account"}
+            {busy ? (mode === "in" ? "signing in…" : "creating account…") : mode === "in" ? "sign in" : "create account"}
           </button>
         </form>
 

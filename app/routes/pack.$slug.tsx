@@ -118,7 +118,14 @@ export default function PackDetail() {
             <div className="label-caps">what&apos;s inside</div>
             {pack.preview && (
               /* a real demo exists — it plays here, honest playback rule */
-              <video className="mt-3 w-full rounded-lg border border-hairline" controls preload="metadata" src={pack.preview} />
+              <video
+                className="mt-3 w-full rounded-lg border border-hairline"
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={`${pack.name} preview`}
+                src={pack.preview}
+              />
             )}
             <ul className={pack.preview ? "mt-4 border-t border-hairline pt-3 space-y-2" : "mt-3 space-y-2"}>
               {pack.contents.map((c) => (
@@ -148,7 +155,7 @@ export default function PackDetail() {
               ["size", pack.size || "—"],
               ["files", String(pack.contents.length)],
               ["license", "standard royalty-free"],
-              ["delivery", "unlocks when we confirm your transfer"],
+              ["delivery", pack.price === 0 ? "unlocks in your library right away" : "unlocks when we confirm your transfer"],
             ].map(([k, v]) => (
               <div
                 key={k}
@@ -184,7 +191,9 @@ export default function PackDetail() {
 
             <p className="mt-4 flex items-center gap-2 text-[12.5px] text-dim">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-              downloads unlock when we confirm your transfer
+              {pack.price === 0
+                ? "unlocks in your library right away"
+                : "downloads unlock when we confirm your transfer"}
             </p>
           </div>
         </aside>

@@ -257,6 +257,9 @@ export default function Checkout() {
       let screenshotKey: string | undefined;
       if (total > 0) {
         if (!file) throw new CheckoutError("Attach the payment screenshot to place the order.");
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+          throw new CheckoutError("Attach a PNG, JPEG, or WebP image.");
+        }
 
         let pre: Awaited<ReturnType<typeof presignScreenshot>>;
         try {
@@ -269,7 +272,13 @@ export default function Checkout() {
         }
 
         try {
-          const put = await fetch(pre.uploadUrl, { method: "PUT", body: file });
+          // direct to storage: no cookies, Content-Type must match the signed value
+          const put = await fetch(pre.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": pre.contentType },
+            credentials: "omit",
+            body: file,
+          });
           if (!put.ok) throw new Error("upload rejected");
         } catch {
           throw new CheckoutError(

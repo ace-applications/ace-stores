@@ -75,7 +75,7 @@ export default function ForgotPassword() {
                 </p>
               )}
               <button type="submit" className="btn btn-accent w-full" disabled={busy} data-busy={busy || undefined}>
-                {busy ? "…" : "send the link"}
+                {busy ? "sending…" : "send the link"}
               </button>
             </form>
             <div className="mt-6 border-t border-hairline pt-5">

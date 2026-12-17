@@ -182,7 +182,9 @@ export default function Library() {
 
       <section className="mt-14" aria-busy={paging || undefined}>
         <h2 className="label-caps">order history</h2>
-        <table className="mt-3 w-full text-start text-[13.5px]">
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-start text-[13.5px]">
+          <caption className="sr-only">Order history</caption>
           <thead>
             <tr className="label-caps">
               <th scope="col" className="border-b border-hairline py-2 font-semibold">order</th>
@@ -204,6 +206,7 @@ export default function Library() {
             ))}
           </tbody>
         </table>
+        </div>
 
         {pageCount > 1 && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">

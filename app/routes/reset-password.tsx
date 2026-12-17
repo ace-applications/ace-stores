@@ -91,7 +91,7 @@ export default function ResetPassword() {
               </p>
             )}
             <button type="submit" className="btn btn-accent w-full" disabled={busy} data-busy={busy || undefined}>
-              {busy ? "…" : "set password"}
+              {busy ? "saving…" : "set password"}
             </button>
             <p className="label-caps">other devices get signed out</p>
           </form>

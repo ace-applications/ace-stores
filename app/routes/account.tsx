@@ -26,14 +26,16 @@ function useAct(refreshSessions: () => Promise<void>) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function act(label: string, run: () => Promise<unknown>) {
+  async function act(label: string, run: () => Promise<unknown>): Promise<boolean> {
     setBusy(label);
     setError(null);
     try {
       await run();
       await refreshSessions();
+      return true;
     } catch (err) {
       setError(friendlyError(err, "That didn't go through. Try again in a moment."));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -105,18 +107,20 @@ function ProfileSection({ user, supportEmail }: { user: { name: string; email: s
 function SecuritySection({ sessions, currentToken, onAct, busy }: {
   sessions: SessionRow[] | null;
   currentToken?: string;
-  onAct: (label: string, run: () => Promise<unknown>) => void;
+  onAct: (label: string, run: () => Promise<unknown>) => Promise<boolean>;
   busy: string | null;
 }) {
   async function changePassword(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const currentPassword = String(form.get("current") ?? "");
-    const newPassword = String(form.get("new") ?? "");
-    await onAct("password", () =>
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const currentPassword = String(data.get("current") ?? "");
+    const newPassword = String(data.get("new") ?? "");
+    const ok = await onAct("password", () =>
       authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true }),
     );
-    e.currentTarget.reset();
+    // keep what was typed on failure
+    if (ok) form.reset();
   }
 
   return (
@@ -175,7 +179,7 @@ function DataSection({ user, store, supportEmail, hasPolicies, onAct, busy, onDe
   store: { orders: { id: number; status: string; totalPrice: number; createdAt: string; items: unknown[] }[]; refreshOrders: () => Promise<unknown> };
   supportEmail?: string;
   hasPolicies: boolean;
-  onAct: (label: string, run: () => Promise<unknown>) => void;
+  onAct: (label: string, run: () => Promise<unknown>) => Promise<boolean>;
   busy: string | null;
   onDelete: () => void;
 }) {
@@ -328,7 +332,7 @@ export default function Account() {
         <SecuritySection
           sessions={sessions}
           currentToken={session?.session?.token}
-          onAct={(label, run) => void act(label, run)}
+          onAct={(label, run) => act(label, run)}
           busy={busy}
         />
         <DataSection
@@ -336,7 +340,7 @@ export default function Account() {
           store={store}
           supportEmail={supportEmail}
           hasPolicies={hasPolicies}
-          onAct={(label, run) => void act(label, run)}
+          onAct={(label, run) => act(label, run)}
           busy={busy}
           onDelete={() =>
             ask({

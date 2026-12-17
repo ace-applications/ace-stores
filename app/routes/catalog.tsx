@@ -1,5 +1,5 @@
 import type { Route } from "./+types/catalog";
-import { useLoaderData, useSearchParams } from "react-router";
+import { useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { FAMILY_LABEL, type Family, type Pack } from "../data/products";
 import { fetchCatalogFacets, fetchCatalogPage } from "../lib/api";
 import { abs, pageMeta } from "../lib/seo";
@@ -105,6 +105,7 @@ type FamilyFilter = "all" | Family;
 export default function Catalog() {
   const { packs, total, facets, page, family, format, sort, error } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const revalidator = useRevalidator();
   const familyFilter: FamilyFilter = family ?? "all";
 
   /** one place to write the URL: any filter change returns to page 1 */
@@ -219,7 +220,7 @@ export default function Catalog() {
           </p>
           <p className="mx-auto mt-2 max-w-[48ch] text-[14px] text-dim">
             {error
-              ? "Could not reach the store API — is the backend running?"
+              ? "We couldn't load the catalog just now. Try again in a moment."
               : total > 0
                 ? "The catalog changed while you were paging — start again from the first page."
                 : format
@@ -228,7 +229,16 @@ export default function Catalog() {
                     ? "No packs in the catalog yet."
                     : `No ${FAMILY_LABEL[familyFilter].toLowerCase()} yet — try all families.`}
           </p>
-          {!error && (
+          {error ? (
+            <button
+              type="button"
+              className="btn btn-ghost mt-6"
+              disabled={revalidator.state === "loading"}
+              onClick={() => revalidator.revalidate()}
+            >
+              {revalidator.state === "loading" ? "loading…" : "try again"}
+            </button>
+          ) : (
             <button
               type="button"
               className="btn btn-ghost mt-6"

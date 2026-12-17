@@ -1,8 +1,8 @@
 import type { Route } from "./+types/home";
 import { useRef, useState } from "react";
-import { Link, useLoaderData } from "react-router";
+import { Link, useLoaderData, useRevalidator } from "react-router";
 import { formatPrice, type Pack } from "../data/products";
-import { fetchCatalog, API_BASE } from "../lib/api";
+import { fetchCatalog } from "../lib/api";
 import { organizationJsonLd } from "../root";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
@@ -48,6 +48,7 @@ const TENETS = [
 
 export default function Home() {
   const { packs, error } = useLoaderData<typeof loader>();
+  const revalidator = useRevalidator();
   const store = useStore();
   const { addToCart } = store;
   // Hero shows merchandise that can show itself: the first pack with a real
@@ -60,6 +61,8 @@ export default function Home() {
 
   const startFeatured = () => {
     if (!featured?.preview) return;
+    // Hover/focus playback is decorative; respect the OS motion preference.
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     setPlayingFeatured(true);
     featuredVideoRef.current?.play().catch(() => {});
   };
@@ -147,6 +150,7 @@ export default function Home() {
                 loop
                 playsInline
                 preload="none"
+                aria-hidden="true"
                 className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
                   playingFeatured ? "opacity-100" : "pointer-events-none opacity-0"
                 }`}
@@ -230,11 +234,23 @@ export default function Home() {
             ))}
           </div>
         ) : (
-          <p className="mt-6 text-[14px] text-dim">
-            {error
-              ? `Could not reach the store API at ${API_BASE} — is the backend running?`
-              : "No packs live yet — inventory lands here first."}
-          </p>
+          <div className="mt-6">
+            <p className="text-[14px] text-dim">
+              {error
+                ? "We couldn't load the catalog just now. Try again in a moment — the rest of the store still works."
+                : "No packs live yet — inventory lands here first."}
+            </p>
+            {error && (
+              <button
+                type="button"
+                className="btn btn-ghost mt-5"
+                disabled={revalidator.state === "loading"}
+                onClick={() => revalidator.revalidate()}
+              >
+                {revalidator.state === "loading" ? "loading…" : "try again"}
+              </button>
+            )}
+          </div>
         )}
       </section>
 

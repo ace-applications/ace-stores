@@ -47,6 +47,12 @@ export const links: Route.LinksFunction = () => [
 export function headers() {
   return {
     "Cache-Control": "private, no-cache",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   };
 }
 
@@ -80,7 +86,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const routeChange = useRouteChange();
   const destination = pathname.startsWith("/admin") ? null : routeChange;
   return (
-    <html lang="en">
+    <html lang="en" dir="ltr">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
