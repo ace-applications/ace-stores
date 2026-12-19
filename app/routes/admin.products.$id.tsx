@@ -44,14 +44,12 @@ export default function AdminProductEdit() {
   const revalidator = useRevalidator();
   return (
     <>
-      <p className="mb-2">
-        <Link to="/admin/products" className="btn btn-ghost">
-          <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" className="me-1 inline-block">
-            <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Products
-        </Link>
-      </p>
+      <Link to="/admin/products" className="mb-3 inline-flex items-center gap-1 font-chrome text-[12.5px] font-bold tracking-[0.08em] text-dim uppercase transition-colors hover:text-ink">
+        <svg aria-hidden width="14" height="14" viewBox="0 0 16 16">
+          <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Products
+      </Link>
       {!error && product ? (
         <>
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">{product.title}</h1>

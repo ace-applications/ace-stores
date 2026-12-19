@@ -27,24 +27,45 @@ export function HydrateFallback() {
   return (
     <>
       <div className="skeleton h-8 w-40" />
-      <div className="mt-6 panel rounded-2xl p-6">
-        <div className="skeleton h-4 w-40" />
-        <div className="skeleton mt-3" style={{ height: 160 }} />
-        <div className="skeleton mt-4 h-9 w-24" />
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="panel rounded-2xl p-6">
+          <div className="skeleton h-4 w-40" />
+          <div className="skeleton mt-3" style={{ height: 160 }} />
+        </div>
+        <div className="panel rounded-2xl p-6">
+          <div className="skeleton h-4 w-32" />
+          <div className="skeleton mt-3 h-10" />
+        </div>
       </div>
     </>
   );
 }
 
-const TEXT_FIELDS = [
-  { key: "support_email", label: "Support email", kind: "email" as const, max: 200, hint: "Shown on checkout failures and the buyer's account page — mailto links point here." },
-  { key: "announcement", label: "Announcement strip", kind: "text" as const, max: 160, hint: "Buyer header strip copy. Empty restores the house line: one price per pack · downloads unlock on confirmation." },
-  { key: "order_expiry_days", label: "Order expiry window (days)", kind: "number" as const, max: 3, hint: "How long an unpaid order can wait before cron expires it. 1–365, default 7." },
-  { key: "payment_instructions", label: "Payment instructions", kind: "textarea" as const, max: 10000, hint: "Shown to buyers at checkout — empty closes checkout." },
-  { key: "policies_terms", label: "Terms of service", kind: "textarea" as const, max: 10000, hint: "Published as-is at /policies. Empty means the store ships no terms — write it before launch." },
-  { key: "policies_privacy", label: "Privacy policy", kind: "textarea" as const, max: 10000, hint: "Published as-is at /policies." },
-  { key: "policies_refund", label: "Refund policy", kind: "textarea" as const, max: 10000, hint: "Digital-goods case: state what happens for a wrong purchase or a dead download." },
-] as const;
+interface Field {
+  key: string;
+  label: string;
+  kind: "text" | "email" | "number" | "textarea";
+  max: number;
+  hint: string;
+}
+
+const CHECKOUT_FIELDS: Field[] = [
+  { key: "payment_instructions", label: "Payment instructions", kind: "textarea", max: 10000, hint: "Shown to buyers at checkout — empty closes checkout." },
+  { key: "support_email", label: "Support email", kind: "email", max: 200, hint: "Shown on checkout failures and the buyer's account page — mailto links point here." },
+  { key: "order_expiry_days", label: "Order expiry window (days)", kind: "number", max: 3, hint: "How long an unpaid order can wait before cron expires it. 1–365, default 7." },
+];
+
+const STOREFRONT_FIELDS: Field[] = [
+  { key: "announcement", label: "Announcement strip", kind: "text", max: 160, hint: "Buyer header strip copy. Empty restores the house line: one price per pack · downloads unlock on confirmation." },
+];
+
+const POLICY_FIELDS: Field[] = [
+  { key: "policies_terms", label: "Terms of service", kind: "textarea", max: 10000, hint: "Published as-is at /policies. Empty means the store ships no terms — write it before launch." },
+  { key: "policies_privacy", label: "Privacy policy", kind: "textarea", max: 10000, hint: "Published as-is at /policies." },
+  { key: "policies_refund", label: "Refund policy", kind: "textarea", max: 10000, hint: "Published as-is at /policies. Digital-goods case: state what happens for a wrong purchase or a dead download." },
+];
+
+const ALL_FIELDS = [...CHECKOUT_FIELDS, ...STOREFRONT_FIELDS, ...POLICY_FIELDS];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -53,8 +74,14 @@ export default function AdminSettings() {
   const revalidator = useRevalidator();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  // store visibility applies on toggle (with a confirm); the overlay swipes
+  // the switch at once and the loader reconciles.
+  const [hiddenOverlay, setHiddenOverlay] = useState<boolean | null>(null);
+  const [switchingHidden, setSwitchingHidden] = useState(false);
+  const [hiddenError, setHiddenError] = useState<string | null>(null);
   const { show, toast } = useToast();
   const { ask, dialog } = useConfirm();
 
@@ -62,10 +89,11 @@ export default function AdminSettings() {
   // form from whatever the failed load's empty value was
   const baseline = settings;
   useEffect(() => {
-    setDraft(Object.fromEntries(TEXT_FIELDS.map((f) => [f.key, baseline[f.key] ?? ""])));
+    setDraft(Object.fromEntries(ALL_FIELDS.map((f) => [f.key, baseline[f.key] ?? ""])));
   }, [baseline]);
 
-  const changed = !error && TEXT_FIELDS.some((f) => (draft[f.key] ?? "") !== (baseline[f.key] ?? ""));
+  const changed =
+    !error && ALL_FIELDS.some((f) => (draft[f.key] ?? "") !== (baseline[f.key] ?? ""));
 
   useEffect(() => {
     if (!changed) return;
@@ -88,21 +116,52 @@ export default function AdminSettings() {
     e.preventDefault();
     if (error || !changed || !valid) return; // a failed load renders an empty form — don't save that over the real value
     setSaving(true);
-    setActionError(null);
+    setSaveError(null);
     try {
-      await adminUpdateSettings(Object.fromEntries(TEXT_FIELDS.map((f) => [f.key, draft[f.key] ?? ""])));
+      await adminUpdateSettings(Object.fromEntries(ALL_FIELDS.map((f) => [f.key, draft[f.key] ?? ""])));
       show("Settings saved");
       revalidator.revalidate();
     } catch (err) {
-      setActionError(friendlyError(err, "Those settings didn't save. Try again."));
+      setSaveError(friendlyError(err, "Those settings didn't save. Try again."));
     } finally {
       setSaving(false);
     }
   }
 
+  const storeHidden = hiddenOverlay ?? (baseline.store_hidden === "true");
+
+  const toggleHidden = () => {
+    const nextHidden = !storeHidden;
+    ask({
+      title: nextHidden ? "Hide the store?" : "Show the store?",
+      body: nextHidden
+        ? "Visitors see the coming-soon page instead of the catalog and checkout. Signed-in staff still reach the desk."
+        : "Visitors can browse the catalog and checkout again.",
+      confirmLabel: nextHidden ? "Hide store" : "Show store",
+      danger: nextHidden,
+      action: () => {
+        setHiddenError(null);
+        setSwitchingHidden(true);
+        setHiddenOverlay(nextHidden);
+        void (async () => {
+          try {
+            await adminUpdateSettings({ store_hidden: nextHidden ? "true" : "false" });
+            show(nextHidden ? "Store hidden — coming soon is live" : "Store visible");
+            revalidator.revalidate();
+          } catch (err) {
+            setHiddenOverlay(!nextHidden);
+            setHiddenError(friendlyError(err, "The store visibility didn't change. Try again."));
+          } finally {
+            setSwitchingHidden(false);
+          }
+        })();
+      },
+    });
+  };
+
   async function downloadExport() {
     setExporting(true);
-    setActionError(null);
+    setExportError(null);
     try {
       const data = await adminExport();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -114,11 +173,13 @@ export default function AdminSettings() {
       URL.revokeObjectURL(url);
       show("Export downloaded");
     } catch (err) {
-      setActionError(friendlyError(err, "Export failed. It's your data — the endpoint owes it to you; try again."));
+      setExportError(friendlyError(err, "Export failed. It's your data — the endpoint owes it to you; try again."));
     } finally {
       setExporting(false);
     }
   }
+
+  const setField = (key: string, value: string) => setDraft((d) => ({ ...d, [key]: value }));
 
   return (
     <>
@@ -134,89 +195,160 @@ export default function AdminSettings() {
           </button>
         </p>
       )}
-      {actionError && (
-        <p className="mt-6 text-[13px] text-danger" role="alert">
-          {actionError}
-        </p>
-      )}
 
-      <form onSubmit={save} className="mt-6 space-y-6">
-        {TEXT_FIELDS.map((f) => (
-          <section key={f.key} className="panel rounded-2xl p-6" aria-labelledby={`set-${f.key}-label`}>
-            <h2 id={`set-${f.key}-label`} className="text-[13px] font-semibold text-ink">
-              {f.label}
+      <form onSubmit={save} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+        <div className="space-y-6">
+          <section className="panel rounded-2xl p-6" aria-labelledby="set-checkout">
+            <h2 id="set-checkout" className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
+              Checkout
             </h2>
-            {f.kind === "textarea" ? (
-              <textarea
-                id={`set-${f.key}`}
-                aria-label={f.label}
-                className="field mt-3 h-40 w-full"
-                value={draft[f.key] ?? ""}
-                maxLength={f.max}
-                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              />
-            ) : (
-              <input
-                id={`set-${f.key}`}
-                aria-label={f.label}
-                className="field mt-3"
-                type={f.kind === "email" ? "email" : f.kind === "number" ? "text" : "text"}
-                inputMode={f.kind === "number" ? "numeric" : undefined}
-                value={draft[f.key] ?? ""}
-                maxLength={f.max}
-                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              />
-            )}
-            <span className="label-caps mt-2 block max-w-[60ch] normal-case">{f.hint}</span>
+            <p className="mt-1 text-[13px] text-dim">What buyers see when they pay and need help.</p>
+            <div className="mt-5 space-y-5">
+              <FieldInput f={CHECKOUT_FIELDS[0]} value={draft[CHECKOUT_FIELDS[0].key] ?? ""} onChange={(v) => setField(CHECKOUT_FIELDS[0].key, v)} />
+              <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_15rem]">
+                <FieldInput f={CHECKOUT_FIELDS[1]} value={draft[CHECKOUT_FIELDS[1].key] ?? ""} onChange={(v) => setField(CHECKOUT_FIELDS[1].key, v)} />
+                <FieldInput f={CHECKOUT_FIELDS[2]} value={draft[CHECKOUT_FIELDS[2].key] ?? ""} onChange={(v) => setField(CHECKOUT_FIELDS[2].key, v)} />
+              </div>
+            </div>
           </section>
-        ))}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn btn-primary" disabled={saving || !changed || error || !valid} data-busy={saving || undefined}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-          {/* always-mounted live region so SRs reliably announce the text change */}
-          <span className="label-caps" role="status">
-            {saving
-              ? "saving — don't close this tab…"
-              : !emailOk
-                ? "that email doesn't parse"
-                : !daysOk
-                  ? "expiry needs a whole number of days, 1–365"
-                  : changed
-                    ? "unsaved changes"
-                    : ""}
-          </span>
+          <section className="panel rounded-2xl p-6" aria-labelledby="set-policies">
+            <h2 id="set-policies" className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
+              Policies
+            </h2>
+            <p className="mt-1 text-[13px] text-dim">Published as-is at /policies.</p>
+            <div className="mt-5 space-y-5">
+              {POLICY_FIELDS.map((f) => (
+                <FieldInput key={f.key} f={f} value={draft[f.key] ?? ""} onChange={(v) => setField(f.key, v)} />
+              ))}
+            </div>
+          </section>
+
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-panel2 px-4 py-3">
+            <button type="submit" className="btn btn-primary" disabled={saving || !changed || error || !valid} data-busy={saving || undefined}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {/* always-mounted live region so SRs reliably announce the text change */}
+            <span className="label-caps" role="status">
+              {saving
+                ? "saving — don't close this tab…"
+                : !emailOk
+                  ? "that email doesn't parse"
+                  : !daysOk
+                    ? "expiry needs a whole number of days, 1–365"
+                    : changed
+                      ? "unsaved changes"
+                      : ""}
+            </span>
+            {saveError && (
+              <span className="text-[13px] text-danger" role="alert">{saveError}</span>
+            )}
+          </div>
         </div>
-      </form>
 
-      <section className="mt-10 panel rounded-2xl p-6" aria-labelledby="set-export">
-        <h2 id="set-export" className="text-[13px] font-semibold text-ink">
-          Data export
-        </h2>
-        <p className="mt-2 max-w-[56ch] text-[13.5px] text-dim">
-          Orders, products, users, and settings in one JSON file — the store's whole
-          business record, minus auth secrets. Download before risky changes.
-        </p>
-        {!error && (
-          <button
-            type="button"
-            className="btn btn-ghost mt-4"
-            disabled={exporting}
-            data-busy={exporting || undefined}
-            onClick={() =>
-              ask({
-                title: "Prepare a full export?",
-                body: "One JSON file with orders, products, users, and settings. It may take a moment.",
-                confirmLabel: "Download",
-                action: () => void downloadExport(),
-              })
-            }
-          >
-            {exporting ? "Preparing…" : "download full export"}
-          </button>
-        )}
-      </section>
+        <aside className="space-y-6">
+          <section className="panel rounded-2xl p-6" aria-labelledby="set-store-hidden-label">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h2 id="set-store-hidden-label" className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
+                  Storefront
+                </h2>
+                <span className="label-caps mt-2 block">
+                  {storeHidden ? "store hidden — coming soon is live" : "store visible"}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeHidden}
+                aria-labelledby="set-store-hidden-label"
+                disabled={switchingHidden || error}
+                data-busy={switchingHidden || undefined}
+                className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full border px-0.5 transition-colors ${
+                  storeHidden ? "justify-end border-accent bg-accent" : "justify-start border-hairline bg-ground"
+                }`}
+                onClick={toggleHidden}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-4 w-4 rounded-full transition-colors ${storeHidden ? "bg-ground" : "bg-dim"}`}
+                />
+              </button>
+            </div>
+            <p className="mt-3 text-[13.5px] text-dim">
+              Hidden shows visitors a coming-soon page with the ACE Stores logo and a tiny admin sign-in
+              link. Signed-in admins still reach the desk.
+            </p>
+            {hiddenError && (
+              <p className="mt-2 text-[13px] text-danger" role="alert">{hiddenError}</p>
+            )}
+            <div className="mt-5 space-y-5 border-t border-hairline pt-5">
+              {STOREFRONT_FIELDS.map((f) => (
+                <FieldInput key={f.key} f={f} value={draft[f.key] ?? ""} onChange={(v) => setField(f.key, v)} />
+              ))}
+            </div>
+          </section>
+
+          <section className="panel rounded-2xl p-6" aria-labelledby="set-export">
+            <h2 id="set-export" className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
+              Data export
+            </h2>
+            <p className="mt-2 text-[13.5px] text-dim">
+              Orders, products, users, and settings in one JSON file — the store's whole
+              business record, minus auth secrets. Download before risky changes.
+            </p>
+            {!error && (
+              <button
+                type="button"
+                className="btn btn-ghost mt-4"
+                disabled={exporting}
+                data-busy={exporting || undefined}
+                onClick={() =>
+                  ask({
+                    title: "Prepare a full export?",
+                    body: "One JSON file with orders, products, users, and settings. It may take a moment.",
+                    confirmLabel: "Download",
+                    action: () => void downloadExport(),
+                  })
+                }
+              >
+                {exporting ? "Preparing…" : "download full export"}
+              </button>
+            )}
+            {exportError && (
+              <p className="mt-2 text-[13px] text-danger" role="alert">{exportError}</p>
+            )}
+          </section>
+        </aside>
+      </form>
     </>
+  );
+}
+
+function FieldInput({ f, value, onChange }: { f: Field; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="min-w-0">
+      <label className="label-caps" htmlFor={`set-${f.key}`}>{f.label}</label>
+      {f.kind === "textarea" ? (
+        <textarea
+          id={`set-${f.key}`}
+          className="field mt-2 h-40 w-full"
+          value={value}
+          maxLength={f.max}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <input
+          id={`set-${f.key}`}
+          className="field mt-2"
+          type={f.kind === "email" ? "email" : "text"}
+          inputMode={f.kind === "number" ? "numeric" : undefined}
+          value={value}
+          maxLength={f.max}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">{f.hint}</span>
+    </div>
   );
 }

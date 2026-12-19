@@ -17,9 +17,15 @@ import { friendlyError } from "../lib/errors";
 import { useConfirm, useToast } from "./admin-ux";
 import { Markdown } from "./Markdown";
 
+type Section = "details" | "preview" | "cover" | "tags" | "files" | "danger";
+type UploadKind = "thumbnail" | "preview" | "material";
+type UploadState = { name: string; progress: number | null };
+
 /** Editor for one product — create mode (`product = null`) or edit mode.
  *  The page dirties relative to the loader's snapshot, warns on navigation
- *  (useBlocker) and on unload, and publishes via an immediate toggle. */
+ *  (useBlocker) and on unload, and publishes via an immediate toggle. Each
+ *  control owns its own pending state: a tag change never greys the details
+ *  form, and every discrete action changes the screen in the click frame. */
 export function ProductEditor({
   product,
   tags,
@@ -31,17 +37,14 @@ export function ProductEditor({
 }) {
   const revalidator = useRevalidator();
   const navigate = useNavigate();
-  // useActionState queue (React docs §2): saves settle sequentially so
-  // request N+1 never overtakes N on a slow wire — the whole form swaps
-  // from a boolean spin to `{ out, ok, error }` values the save returns.
-  // Unknown failures throw to the App ErrorBoundary rather than rendering a
-  // mutated form (docs: throwing cancels queued actions).
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [creatingBusy, setCreatingBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   // published toggle swipes immediately (same rule as orders: the chip is the
-  // interaction, the round trip is not) — the loader's value reconciles within
-  // the revalidation render.
+  // interaction, the round trip is not) — cleared once the loader agrees.
   const [pendingPublished, setPendingPublished] = useState<boolean | null>(null);
+  const [uploads, setUploads] = useState<Partial<Record<UploadKind, UploadState>>>({});
+  const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
   // previewUrl lives in the Preview section (upload/remove actions only);
   // the Details save never touches it, so a save cannot clobber an in-flight
   // preview change on a slow wire.
@@ -50,12 +53,27 @@ export function ProductEditor({
   const [desc, setDesc] = useState(product?.description ?? "");
   const [descTab, setDescTab] = useState<"write" | "preview">("write");
 
+  const [tagIds, setTagIds] = useState<number[]>(() => product?.tags.map((t) => t.id) ?? []);
+  const [savingTags, setSavingTags] = useState(false);
+  const [addingTag, setAddingTag] = useState(false);
   const [newTag, setNewTag] = useState("");
+  const [removedFiles, setRemovedFiles] = useState<Record<number, true>>({});
+  const [previewRemoved, setPreviewRemoved] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbInput = useRef<HTMLInputElement>(null);
   const previewInput = useRef<HTMLInputElement>(null);
   const { ask, dialog } = useConfirm();
   const { show, toast } = useToast();
+
+  const setErr = (section: Section, message: string | null) =>
+    setErrors((e) => {
+      const next = { ...e };
+      if (message) next[section] = message;
+      else delete next[section];
+      return next;
+    });
 
   /* baseline of the loader data: dirty = form differs from this; reset when the
      loaded row changes id, and re-set explicitly after each successful save */
@@ -79,6 +97,21 @@ export function ProductEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when switching rows; mid-edit revalidates must not clobber typing
   }, [product?.id]);
 
+  // the loader is the truth for tags unless a tag write is still in flight
+  const tagSig = product ? product.tags.map((t) => t.id).sort((a, b) => a - b).join(",") : "";
+  useEffect(() => {
+    if (savingTags) return;
+    setTagIds(tagSig ? tagSig.split(",").map(Number) : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by id + tag signature, not the array identity
+  }, [product?.id, tagSig]);
+
+  // drop the publish overlay once the loader's value matches the swipe
+  useEffect(() => {
+    if (pendingPublished !== null && (product?.published ?? false) === pendingPublished) {
+      setPendingPublished(null);
+    }
+  }, [product?.published, pendingPublished]);
+
   const dirty =
     !creating &&
     (title !== baseline.title ||
@@ -98,83 +131,107 @@ export function ProductEditor({
     return () => removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  // published toggle swipes immediately (same rule as orders: the chip is the
-  // interaction, the round trip is not) — the loader's value reconciles within
-  // the revalidation render.
   const published = product?.published ?? false;
   const displayedPublished = pendingPublished ?? published;
+  const displayFiles = product ? product.files.filter((f) => !removedFiles[f.id]) : [];
+  const showPreview = Boolean(product?.previewUrl) && !previewRemoved;
 
-  async function run(fn: () => Promise<unknown>) {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await fn();
-      revalidator.revalidate();
-    } catch (e) {
-      setActionError(friendlyError(e, "That didn't save. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const setUpload = (kind: UploadKind, state: UploadState | null) =>
+    setUploads((u) => {
+      const next = { ...u };
+      if (state) next[kind] = state;
+      else delete next[kind];
+      return next;
+    });
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    setActionError(null);
+    setErr("details", null);
     const body = {
       title: title.trim(),
       price: Math.trunc(Number(price) || 0),
       description: desc || null,
     };
     if (creating) {
-      setBusy(true);
+      setCreatingBusy(true);
       try {
         const created = await adminCreateProduct({ ...body, published: false });
         navigate(`/admin/products/${created.id}`);
       } catch (err) {
-        setActionError(friendlyError(err, "Couldn't create the product."));
-        setBusy(false);
+        setErr("details", friendlyError(err, "Couldn't create the product."));
+        setCreatingBusy(false);
       }
       return;
     }
-    setBusy(true);
+    setSavingDetails(true);
     try {
       await adminUpdateProduct(product!.id, body);
       setBaseline({ title: body.title, price: String(body.price), desc: body.description ?? "" });
       show("Saved");
       revalidator.revalidate();
     } catch (err) {
-      setActionError(friendlyError(err, "That didn't save. Try again."));
+      setErr("details", friendlyError(err, "That didn't save. Try again."));
     } finally {
-      setBusy(false);
+      setSavingDetails(false);
     }
   }
 
   const togglePublished = () => {
-    setPendingPublished(!published); // chip swipes before the round trip; loader truth reconciles on revalidate
-    return run(async () => {
-      await adminUpdateProduct(product!.id, { published: !published });
-      show(published ? "Moved to drafts" : "Published");
-      setPendingPublished(null);
-    });
+    if (publishing) return;
+    const next = !published;
+    setErr("details", null);
+    setPendingPublished(next); // chip swipes before the round trip; loader truth reconciles
+    setPublishing(true);
+    void (async () => {
+      try {
+        await adminUpdateProduct(product!.id, { published: next });
+        show(next ? "Published" : "Moved to drafts");
+        revalidator.revalidate();
+      } catch (err) {
+        setPendingPublished(null);
+        setErr("details", friendlyError(err, "That didn't save. Try again."));
+      } finally {
+        setPublishing(false);
+      }
+    })();
   };
 
-  async function uploadThumb(f: File) {
-    await run(async () => {
+  async function runUpload(kind: UploadKind, file: File, section: Section, fallback: string, done: () => Promise<void>) {
+    setErr(section, null);
+    setUpload(kind, { name: file.name, progress: 0 });
+    try {
+      await done();
+    } catch (err) {
+      setErr(section, friendlyError(err, fallback));
+    } finally {
+      setUpload(kind, null);
+    }
+  }
+
+  function uploadThumb(f: File) {
+    void runUpload("thumbnail", f, "cover", "Cover upload failed. Nothing changed — try again.", async () => {
       const pres = await adminPresign({ kind: "thumbnail", productId: product!.id, fileName: f.name, contentType: f.type || "image/png" });
-      await uploadToBucket(pres.uploadUrl, f, pres.contentType);
+      await uploadToBucket(pres.uploadUrl, f, pres.contentType, (progress) =>
+        setUpload("thumbnail", { name: f.name, progress }),
+      );
       await adminUpdateProduct(product!.id, { thumbnailKey: pres.key });
       show("Thumbnail updated");
+      revalidator.revalidate();
     });
   }
 
-  async function uploadPreview(f: File) {
-    await run(async () => {
+  function uploadPreview(f: File) {
+    void runUpload("preview", f, "preview", "Preview upload failed. Nothing changed — try again.", async () => {
       const pres = await adminPresign({ kind: "preview", productId: product!.id, fileName: f.name, contentType: f.type || "video/mp4" });
-      await uploadToBucket(pres.uploadUrl, f, pres.contentType);
+      await uploadToBucket(pres.uploadUrl, f, pres.contentType, (progress) =>
+        setUpload("preview", { name: f.name, progress }),
+      );
       // store the previews/<key> path, not the presigned URL — the key is
       // stable and buyers play it through /media/preview
       await adminUpdateProduct(product!.id, { previewUrl: pres.key });
+      setPreviewRemoved(false);
       show("Preview updated");
+      revalidator.revalidate();
     });
   }
 
@@ -184,48 +241,100 @@ export function ProductEditor({
       body: "Buying decisions keep working — the pack page falls back to its file manifest.",
       confirmLabel: "Remove",
       danger: true,
-      action: () =>
-        void run(async () => {
-          await adminUpdateProduct(product!.id, { previewUrl: null });
-          show("Preview removed");
-        }),
+      action: () => {
+        setErr("preview", null);
+        setPreviewRemoved(true);
+        void (async () => {
+          try {
+            await adminUpdateProduct(product!.id, { previewUrl: null });
+            show("Preview removed");
+            revalidator.revalidate();
+          } catch (err) {
+            setPreviewRemoved(false);
+            setErr("preview", friendlyError(err, "That preview didn't come off. Try again."));
+          }
+        })();
+      },
     });
 
   function uploadMaterial(f: File) {
-    return run(async () => {
+    void runUpload("material", f, "files", "Upload failed. The file was not added — try again.", async () => {
       const pres = await adminPresign({ kind: "material", productId: product!.id, fileName: f.name, contentType: f.type || "application/octet-stream" });
-      await uploadToBucket(pres.uploadUrl, f, pres.contentType);
+      await uploadToBucket(pres.uploadUrl, f, pres.contentType, (progress) =>
+        setUpload("material", { name: f.name, progress }),
+      );
       await adminAddFile(product!.id, { name: f.name, storageKey: pres.key, sizeBytes: f.size });
       show("File added");
+      revalidator.revalidate();
     });
   }
 
   const deleteFile = (fileId: number) =>
-    ask(
-      {
-        title: "Remove this file?",
-        body: "Buyers with an active order lose access to it.",
-        confirmLabel: "Remove",
-        danger: true,
-        action: () => void run(async () => { await adminDeleteFile(fileId); show("File removed"); }),
+    ask({
+      title: "Remove this file?",
+      body: "Buyers with an active order lose access to it.",
+      confirmLabel: "Remove",
+      danger: true,
+      action: () => {
+        setErr("files", null);
+        setRemovedFiles((r) => ({ ...r, [fileId]: true }));
+        void (async () => {
+          try {
+            await adminDeleteFile(fileId);
+            show("File removed");
+            revalidator.revalidate();
+          } catch (err) {
+            setRemovedFiles((r) => {
+              const next = { ...r };
+              delete next[fileId];
+              return next;
+            });
+            setErr("files", friendlyError(err, "That file didn't come off. Try again."));
+          }
+        })();
       },
-    );
+    });
 
   function addTag() {
     const n = newTag.trim();
-    if (!n) return;
-    void run(async () => {
-      const tag = await adminCreateTag({ name: n });
-      await adminSetProductTags(product!.id, [...product!.tags.map((t) => t.id), tag.id]);
-      setNewTag("");
-      show(`Tagged "${n}"`);
-    });
+    if (!n || addingTag) return;
+    setErr("tags", null);
+    setAddingTag(true);
+    void (async () => {
+      try {
+        const tag = await adminCreateTag({ name: n });
+        const next = [...tagIds, tag.id];
+        setTagIds(next);
+        await adminSetProductTags(product!.id, next);
+        setNewTag("");
+        show(`Tagged "${n}"`);
+        revalidator.revalidate();
+      } catch (err) {
+        setErr("tags", friendlyError(err, "That tag didn't save. Try again."));
+      } finally {
+        setAddingTag(false);
+      }
+    })();
   }
 
   function toggleTag(tid: number, checked: boolean) {
-    const ids = product!.tags.map((t) => t.id);
-    const next = checked ? [...ids, tid] : ids.filter((x) => x !== tid);
-    return run(() => adminSetProductTags(product!.id, next));
+    if (savingTags || addingTag) return;
+    const prev = tagIds;
+    const next = checked ? [...tagIds, tid] : tagIds.filter((x) => x !== tid);
+    setTagIds(next); // the chip flips in the click frame
+    setErr("tags", null);
+    setSavingTags(true);
+    void (async () => {
+      try {
+        await adminSetProductTags(product!.id, next);
+        revalidator.revalidate();
+      } catch (err) {
+        setTagIds(prev);
+        setErr("tags", friendlyError(err, "That tag didn't save. Try again."));
+      } finally {
+        setSavingTags(false);
+      }
+    })();
   }
 
   const deleteProduct = () =>
@@ -234,34 +343,45 @@ export function ProductEditor({
       body: "Files and tags detach. Products with order history cannot be deleted.",
       confirmLabel: "Delete product",
       danger: true,
-      action: () =>
-        void run(async () => {
-          await adminDeleteProduct(product!.id);
-          navigate("/admin/products");
-        }),
+      action: () => {
+        setErr("danger", null);
+        setDeletingProduct(true);
+        void (async () => {
+          try {
+            await adminDeleteProduct(product!.id);
+            navigate("/admin/products");
+          } catch (err) {
+            setErr("danger", friendlyError(err, "Couldn't delete the product."));
+            setDeletingProduct(false);
+          }
+        })();
+      },
     });
 
   const saveable = title.trim() !== "" && price !== "" && Number(price) >= 0 && Number(price) <= 1e6;
+  const thumbUpload = uploads.thumbnail;
+  const previewUpload = uploads.preview;
+  const materialUpload = uploads.material;
+  const busyUpload = Boolean(thumbUpload || previewUpload || materialUpload);
 
   return (
     <>
       {toast}
       {dialog}
-      {actionError && (
-        <p className="mb-4 text-[13px] text-danger" role="alert">{actionError}</p>
-      )}
 
       <form onSubmit={save} className="panel rounded-2xl p-6">
         <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Details</h2>
         <div className="mt-5 space-y-4">
-          <div>
-            <label className="label-caps" htmlFor="ed-title">Title</label>
-            <input id="ed-title" className="field mt-2" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
-          </div>
-          <div className="max-w-xs">
-            <label className="label-caps" htmlFor="ed-price">Price (EGP)</label>
-            <input id="ed-price" className="field mt-2 tnum" type="number" value={price} onChange={(e) => setPrice(e.target.value)} required min={0} max={1e6} />
-            <span className="label-caps mt-1 block">whole EGP, no decimals</span>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+            <div className="min-w-0">
+              <label className="label-caps" htmlFor="ed-title">Title</label>
+              <input id="ed-title" className="field mt-2" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+            </div>
+            <div className="min-w-0">
+              <label className="label-caps" htmlFor="ed-price">Price (EGP)</label>
+              <input id="ed-price" className="field mt-2 tnum" type="number" value={price} onChange={(e) => setPrice(e.target.value)} required min={0} max={1e6} />
+              <span className="label-caps mt-1 block">whole EGP, no decimals</span>
+            </div>
           </div>
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -305,13 +425,16 @@ export function ProductEditor({
             )}
           </div>
         </div>
+        {errors.details && (
+          <p className="mt-4 text-[13px] text-danger" role="alert">{errors.details}</p>
+        )}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn btn-primary" disabled={busy || !saveable} data-busy={busy || undefined}>
-            {creating ? "Create draft" : busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
+          <button type="submit" className="btn btn-primary" disabled={savingDetails || creatingBusy || !saveable} data-busy={savingDetails || creatingBusy || undefined}>
+            {creating ? (creatingBusy ? "Creating…" : "Create draft") : savingDetails ? "Saving…" : dirty ? "Save changes" : "Saved"}
           </button>
           {!creating && (
-            <button type="button" className="chip" data-on={displayedPublished} aria-pressed={displayedPublished} disabled={busy} onClick={() => void togglePublished()}>
-              {displayedPublished ? "Live on storefront" : "Draft — hidden"}
+            <button type="button" className="chip" data-on={displayedPublished} aria-pressed={displayedPublished} disabled={publishing} onClick={() => void togglePublished()} aria-busy={publishing || undefined}>
+              {publishing ? (displayedPublished ? "Publishing…" : "Unpublishing…") : displayedPublished ? "Live on storefront" : "Draft — hidden"}
             </button>
           )}
           {dirty && <span className="label-caps text-dim">unsaved changes</span>}
@@ -320,9 +443,10 @@ export function ProductEditor({
 
       {!creating && (
         <>
-          <section className="mt-6 panel rounded-2xl p-6">
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+          <section className="panel flex flex-col rounded-2xl p-6 lg:col-span-2">
             <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Preview</h2>
-            {product!.previewUrl ? (
+            {showPreview ? (
               <div className="mt-4 flex flex-wrap items-start gap-4">
                 <video
                   controls
@@ -331,9 +455,11 @@ export function ProductEditor({
                   src={previewSrc(product!.previewUrl) ?? undefined}
                 />
                 <div className="flex flex-col gap-2">
-                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadPreview(f); e.target.value = ""; }} />
-                  <button type="button" className="btn btn-ghost" disabled={busy} data-busy={busy || undefined} onClick={() => previewInput.current?.click()}>Replace preview</button>
-                  <button type="button" className="btn btn-ghost" data-danger disabled={busy} onClick={() => removePreview()}>Remove preview</button>
+                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
+                  <button type="button" className="btn btn-ghost" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
+                    {previewUpload ? "Uploading…" : "Replace preview"}
+                  </button>
+                  <button type="button" className="btn btn-ghost" data-danger disabled={Boolean(previewUpload)} onClick={() => removePreview()}>Remove preview</button>
                   <span className="label-caps text-dim">plays on the pack page — buyers see it without buying</span>
                 </div>
               </div>
@@ -345,15 +471,19 @@ export function ProductEditor({
                   </svg>
                 </div>
                 <div className="flex flex-col gap-2">
-                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadPreview(f); e.target.value = ""; }} />
-                  <button type="button" className="btn btn-primary" disabled={busy} data-busy={busy || undefined} onClick={() => previewInput.current?.click()}>Upload preview</button>
+                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
+                  <button type="button" className="btn btn-primary" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
+                    {previewUpload ? "Uploading…" : "Upload preview"}
+                  </button>
                   <span className="label-caps text-dim">mp4 · webm — uploads straight to storage</span>
                 </div>
               </div>
             )}
+            {previewUpload && <UploadMeter upload={previewUpload} />}
+            {errors.preview && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.preview}</p>}
           </section>
 
-          <section className="mt-6 panel rounded-2xl p-6">
+          <section className="panel flex flex-col rounded-2xl p-6">
             <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Cover</h2>
             <div className="mt-4 flex flex-wrap items-center gap-4">
               {product!.thumbnailUrl ? (
@@ -362,74 +492,132 @@ export function ProductEditor({
                 <div className="h-40 w-40 shrink-0 rounded-lg border border-hairline" aria-hidden />
               )}
               <div className="flex flex-col gap-2">
-                <input ref={thumbInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadThumb(f); e.target.value = ""; }} />
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => thumbInput.current?.click()}>
-                  {product!.thumbnailUrl ? "Replace cover" : "Upload cover"}
+                <input ref={thumbInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadThumb(f); e.target.value = ""; }} />
+                <button type="button" className="btn btn-ghost" disabled={Boolean(thumbUpload)} data-busy={Boolean(thumbUpload) || undefined} onClick={() => thumbInput.current?.click()}>
+                  {thumbUpload ? "Uploading…" : product!.thumbnailUrl ? "Replace cover" : "Upload cover"}
                 </button>
                 <span className="label-caps text-dim">png · jpg · webp</span>
               </div>
             </div>
+            {thumbUpload && <UploadMeter upload={thumbUpload} />}
+            {errors.cover && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.cover}</p>}
           </section>
+          </div>
 
-          <section className="mt-6 panel rounded-2xl p-6">
+          <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+          <section className="panel flex flex-col rounded-2xl p-6">
             <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Tags</h2>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
               {tags.map((t) => {
-                const on = product!.tags.some((x) => x.id === t.id);
+                const on = tagIds.includes(t.id);
                 return (
                   <label key={t.id} className="chip cursor-pointer" data-on={on}>
-                    <input type="checkbox" checked={on} className="sr-only" onChange={(e) => void toggleTag(t.id, e.target.checked)} />
+                    <input type="checkbox" checked={on} disabled={savingTags || addingTag} className="sr-only" onChange={(e) => toggleTag(t.id, e.target.checked)} />
                     {t.name}
                   </label>
                 );
               })}
               {tags.length === 0 && <span className="label-caps text-dim">no tags yet — create some on the tags page</span>}
             </div>
+            {errors.tags && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.tags}</p>}
             <div className="mt-4 flex gap-2">
               <label className="sr-only" htmlFor="ed-newtag">New tag name</label>
               <input id="ed-newtag" className="field max-w-xs" value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Create tag" />
-              <button type="button" className="btn btn-ghost" disabled={busy || !newTag.trim()} data-busy={busy || undefined} onClick={() => void addTag()}>Add</button>
+              <button type="button" className="btn btn-ghost" disabled={addingTag || !newTag.trim()} data-busy={addingTag || undefined} onClick={() => addTag()}>Add</button>
             </div>
           </section>
 
-          <section className="mt-6 panel rounded-2xl p-6">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Files ({product!.files.length})</h2>
-            <input ref={fileInput} type="file" accept=".zip,application/zip,application/x-zip-compressed,audio/mpeg,audio/wav,image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadMaterial(f); e.target.value = ""; }} />
-            {product!.files.length === 0 ? (
+          <section className="panel flex flex-col rounded-2xl p-6">
+            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Files ({displayFiles.length})</h2>
+            <input ref={fileInput} type="file" accept=".zip,application/zip,application/x-zip-compressed,audio/mpeg,audio/wav,image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaterial(f); e.target.value = ""; }} />
+            {displayFiles.length === 0 ? (
               <p className="mt-4 text-dim">No files attached yet.</p>
             ) : (
               <ul className="mt-4 space-y-2">
-                {product!.files.map((f) => (
+                {displayFiles.map((f) => (
                   <li key={f.id} className="flex items-center justify-between rounded-lg border border-hairline p-2">
                     <span className="truncate text-ink">{f.name}</span>
                     <span className="ms-2 flex items-center gap-3">
                       {f.sizeBytes != null && <span className="tnum label-caps">{(f.sizeBytes / 1024 / 1024).toFixed(1)} MB</span>}
-                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => deleteFile(f.id)}>Remove</button>
+                      <button type="button" className="btn btn-ghost" onClick={() => deleteFile(f.id)}>Remove</button>
                     </span>
                   </li>
                 ))}
               </ul>
             )}
-            <button type="button" className="btn btn-ghost mt-4" disabled={busy} onClick={() => fileInput.current?.click()}>Add file</button>
+            {materialUpload && <UploadMeter upload={materialUpload} />}
+            {errors.files && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.files}</p>}
+            <button type="button" className="btn btn-ghost mt-4" disabled={Boolean(materialUpload)} data-busy={Boolean(materialUpload) || undefined} onClick={() => fileInput.current?.click()}>
+              {materialUpload ? "Uploading…" : "Add file"}
+            </button>
             <span className="label-caps mt-2 block text-dim">zip · mp3 · wav · png · jpg · webp</span>
           </section>
+          </div>
 
           <section className="mt-6 rounded-2xl border border-danger/40 p-6">
             <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-danger uppercase">Danger zone</h2>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-[13px] text-dim">Deleting removes the storefront pack, its files and its tag links.</p>
-              <button type="button" className="btn btn-primary" data-danger disabled={busy} data-busy={busy || undefined} onClick={() => deleteProduct()}>Delete product</button>
+              <button type="button" className="btn btn-primary" data-danger disabled={deletingProduct} data-busy={deletingProduct || undefined} onClick={() => deleteProduct()}>
+                {deletingProduct ? "Deleting…" : "Delete product"}
+              </button>
             </div>
+            {errors.danger && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.danger}</p>}
           </section>
         </>
       )}
 
+      {busyUpload && <span className="sr-only" aria-live="polite">Upload in progress</span>}
       {dirty && !creating && <span className="sr-only" aria-live="polite">Product has unsaved changes</span>}
     </>
   );
 }
 
-async function uploadToBucket(uploadUrl: string, file: File, contentType: string) {
-  if (!(await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: file })).ok)
-    throw new Error("Upload failed");
+function UploadMeter({ upload }: { upload: UploadState }) {
+  const pct = upload.progress;
+  return (
+    <div className="mt-4 max-w-md">
+      <div className="label-caps text-dim" role="status" aria-live="polite">
+        uploading {upload.name}{pct !== null ? ` — ${pct}%` : "…"}
+      </div>
+      <div
+        className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-panel2"
+        role="progressbar"
+        aria-label={`Uploading ${upload.name}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct ?? undefined}
+      >
+        <div
+          className={`h-full rounded-full bg-accent${pct === null ? " animate-pulse" : " transition-[width] duration-150"}`}
+          style={{ width: pct !== null ? `${Math.max(2, Math.min(100, pct))}%` : "35%" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** PUT the bytes straight to storage — no credentials, Content-Type must match
+ *  the signed value. XHR (not fetch) so a large pack upload reports progress. */
+function uploadToBucket(
+  uploadUrl: string,
+  file: File,
+  contentType: string,
+  onProgress: (pct: number | null) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", uploadUrl);
+    xhr.setRequestHeader("Content-Type", contentType);
+    xhr.upload.onprogress = (e) => {
+      onProgress(e.lengthComputable && e.total > 0 ? Math.round((e.loaded / e.total) * 100) : null);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error("Upload failed"));
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.onabort = () => reject(new Error("Upload failed"));
+    xhr.send(file);
+  });
 }

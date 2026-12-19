@@ -6,7 +6,9 @@ import {
   Outlet,
   Scripts,
   ScrollRestoration,
+  useLoaderData,
   useLocation,
+  useMatches,
 } from "react-router";
 
 import type { Route } from "./+types/root";
@@ -15,7 +17,7 @@ import { Nav } from "./components/Nav";
 import { Footer } from "./components/Footer";
 import { PageSkeleton, RouteProgress, useRouteChange } from "./components/Pending";
 import { abs, pageMeta } from "./lib/seo";
-import { API_BASE } from "./lib/api";
+import { API_BASE, settings } from "./lib/api";
 import { wireInpCanary } from "./lib/inp-canary";
 import logoMain from "../assets/Logo/ACE-Stores-logo-white.png";
 // Imported, not string-built: Vite hashes these names at build time, so a
@@ -56,6 +58,14 @@ export function headers() {
   };
 }
 
+export async function loader({ request }: Route.LoaderArgs) {
+  try {
+    return { storeHidden: (await settings(request)).store_hidden === "true" };
+  } catch {
+    return { storeHidden: false };
+  }
+}
+
 export function meta({}: Route.MetaArgs) {
   return pageMeta({
     title: "ACE Stores — video transition packs & audio assets",
@@ -81,10 +91,22 @@ export function organizationJsonLd() {
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  const rootData = useLoaderData<typeof loader>();
+  // The desk is a separate surface: decide by the matched route tree, not by
+  // URL spelling alone, so every /admin route keeps its own chrome.
+  const matches = useMatches();
+  const adminSurface =
+    matches.some((m) => m.id.startsWith("routes/admin")) ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/");
   // The desk owns its own skeleton (admin.layout); everywhere else a page
   // change paints the destination's shape while its loader runs.
   const routeChange = useRouteChange();
-  const destination = pathname.startsWith("/admin") ? null : routeChange;
+  const destination = adminSurface ? null : routeChange;
+  // Hidden store: the coming-soon page and the hidden sign-in page carry no
+  // store chrome. The desk keeps its header but never the buyer footer — its
+  // shop links and buyer promise belong to the storefront, not the staff desk.
+  const storeChrome = !rootData?.storeHidden || adminSurface;
   return (
     <html lang="en" dir="ltr">
       <head>
@@ -105,12 +127,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
           >
             skip to content
           </a>
-          <Nav />
+          {storeChrome && <Nav />}
           <main id="main" className="relative min-h-[70vh]">
             <RouteProgress />
             {destination ? <PageSkeleton path={destination} /> : children}
           </main>
-          <Footer />
+          {storeChrome && !adminSurface && <Footer />}
         </StoreProvider>
         <ScrollRestoration />
         <Scripts />

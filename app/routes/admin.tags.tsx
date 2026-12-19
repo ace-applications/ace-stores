@@ -41,57 +41,83 @@ export function HydrateFallback() {
 export default function AdminTags() {
   const { tags, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingIds, setPendingIds] = useState<Record<number, true>>({});
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const [newTag, setNewTag] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const { ask, dialog } = useConfirm();
   const { show, toast } = useToast();
-  // per-tag optimistic rename overlay: the name updates the moment the row
-  // commits, the loader's truth reconciles on revalidate
+  // optimistic overlays: the row answers the click at once, the loader's truth
+  // reconciles on revalidate, and a failure drops the overlay + says why.
   const [renamed, setRenamed] = useState<Record<number, string>>({});
-  const shown = (t: AdminTag) => renamed[t.id] ?? t.name;
+  const [removed, setRemoved] = useState<Record<number, true>>({});
+  const [added, setAdded] = useState<AdminTag[]>([]);
+  const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
 
-  /** every mutation: run, then refresh the loader's data in place */
-  async function run(fn: () => Promise<unknown>) {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await fn();
-      revalidator.revalidate();
-    } catch (e) {
-      setActionError(friendlyError(e, "That didn't save. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const shown = (t: AdminTag) => renamed[t.id] ?? t.name;
+  const visible = [...tags.filter((t) => !removed[t.id]), ...added];
+
+  const markPending = (id: number, on: boolean) =>
+    setPendingIds((p) => {
+      const next = { ...p };
+      if (on) next[id] = true;
+      else delete next[id];
+      return next;
+    });
 
   function addTag(e: React.FormEvent) {
     e.preventDefault();
     const n = newTag.trim();
-    if (!n) return;
-    void run(async () => {
-      await adminCreateTag({ name: n });
-      setNewTag("");
-      show(`Created "${n}"`);
-    });
+    if (!n || adding) return;
+    const tempId = -Date.now();
+    setAdding(true);
+    setAddError(null);
+    setNewTag("");
+    setAdded((a) => [...a, { id: tempId, name: n, productCount: 0 }]);
+    void (async () => {
+      try {
+        await adminCreateTag({ name: n });
+        show(`Created "${n}"`);
+        setAdded((a) => a.filter((t) => t.id !== tempId));
+        revalidator.revalidate();
+      } catch (err) {
+        setAdded((a) => a.filter((t) => t.id !== tempId));
+        setNewTag(n);
+        setAddError(friendlyError(err, "That tag didn't save. Try again."));
+      } finally {
+        setAdding(false);
+      }
+    })();
   }
 
   function rename(t: AdminTag) {
     const n = renameValue.trim();
-    if (!n) return;
+    if (!n || n === t.name) {
+      setRenaming(null);
+      return;
+    }
     setRenaming(null);
+    setRowError(null);
     setRenamed((r) => ({ ...r, [t.id]: n }));
-    void run(async () => {
-      await adminRenameTag(t.id, n);
-      setRenamed((r) => {
-        const next = { ...r };
-        delete next[t.id];
-        return next;
-      });
-      show("Renamed");
-    });
+    markPending(t.id, true);
+    void (async () => {
+      try {
+        await adminRenameTag(t.id, n);
+        show("Renamed");
+        revalidator.revalidate();
+      } catch (err) {
+        setRowError({ id: t.id, message: friendlyError(err, "That rename didn't save. Try again.") });
+        setRenamed((r) => {
+          const next = { ...r };
+          delete next[t.id];
+          return next;
+        });
+      } finally {
+        markPending(t.id, false);
+      }
+    })();
   }
 
   const removeTag = (t: AdminTag) =>
@@ -100,10 +126,24 @@ export default function AdminTags() {
       body: "Products keep their other tags; this tag detaches from all of them.",
       confirmLabel: "Delete tag",
       danger: true,
-      action: () => void run(async () => {
-        await adminDeleteTag(t.id);
-        show("Tag deleted");
-      }),
+      action: () => {
+        setRowError(null);
+        setRemoved((r) => ({ ...r, [t.id]: true }));
+        void (async () => {
+          try {
+            await adminDeleteTag(t.id);
+            show("Tag deleted");
+            revalidator.revalidate();
+          } catch (err) {
+            setRowError({ id: t.id, message: friendlyError(err, "That tag didn't delete. Try again.") });
+            setRemoved((r) => {
+              const next = { ...r };
+              delete next[t.id];
+              return next;
+            });
+          }
+        })();
+      },
     });
 
   function startRename(t: AdminTag) {
@@ -125,58 +165,9 @@ export default function AdminTags() {
           <button type="button" className="btn btn-ghost" onClick={() => revalidator.revalidate()}>Retry</button>
         </p>
       )}
-      {actionError && (
-        <p className="mt-6 text-[13px] text-danger" role="alert">{actionError}</p>
-      )}
 
       <div className="mt-6 panel rounded-2xl p-6">
-        {tags.length === 0 && !error ? (
-          <p className="text-dim">No tags yet.</p>
-        ) : (
-          <ul className="divide-y divide-hairline">
-            {tags.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center gap-3 py-3" aria-busy={busy}>
-                {renaming === t.id ? (
-                  <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename(t); }}>
-                    <label className="sr-only" htmlFor={`rename-${t.id}`}>Rename tag</label>
-                    <input
-                      id={`rename-${t.id}`}
-                      className="field flex-1"
-                      value={renameValue}
-                      autoFocus
-                      maxLength={50}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) setRenaming(null); }}
-                    />
-                    <button type="submit" className="btn btn-primary" disabled={busy || !renameValue.trim()} data-busy={busy || undefined}>Save</button>
-                  </form>
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 truncate text-ink">{shown(t)}</span>
-                    <span className="label-caps text-dim">
-                      {t.productCount === 0
-                        ? "unused"
-                        : `on ${t.productCount} product${t.productCount === 1 ? "" : "s"}`}
-                    </span>
-                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => startRename(t)}>Rename</button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      data-danger
-                      disabled={busy}
-                      onClick={() => removeTag(t)}
-                      aria-label={`Delete tag ${t.name}`}
-                    >
-                      Delete
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form className="mt-5 flex gap-2" onSubmit={addTag}>
+        <form className="flex flex-wrap items-center gap-2 pb-5" onSubmit={addTag}>
           <label className="sr-only" htmlFor="new-tag">New tag name</label>
           <input
             id="new-tag"
@@ -186,9 +177,66 @@ export default function AdminTags() {
             placeholder="New tag name"
             maxLength={50}
           />
-          <button type="submit" className="btn btn-primary" disabled={busy || !newTag.trim()} data-busy={busy || undefined}>Add tag</button>
+          <button type="submit" className="btn btn-primary" disabled={adding || !newTag.trim()} data-busy={adding || undefined}>Add tag</button>
         </form>
-        <p className="label-caps mt-3 text-dim">tags group related packs and filter the catalog</p>
+        {addError && <p className="-mt-3 mb-4 text-[13px] text-danger" role="alert">{addError}</p>}
+        {visible.length === 0 && !error ? (
+          <p className="text-dim">No tags yet.</p>
+        ) : (
+          <ul className="divide-y divide-hairline border-t border-hairline">
+            {visible.map((t) => {
+              const pending = pendingIds[t.id] || t.id < 0;
+              return (
+                <li key={t.id} className="py-3" aria-busy={pending || undefined}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {renaming === t.id ? (
+                      <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename(t); }}>
+                        <label className="sr-only" htmlFor={`rename-${t.id}`}>Rename tag</label>
+                        <input
+                          id={`rename-${t.id}`}
+                          className="field flex-1"
+                          value={renameValue}
+                          autoFocus
+                          maxLength={50}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Element | null)) setRenaming(null); }}
+                        />
+                        <button type="submit" className="btn btn-primary" disabled={!renameValue.trim()}>Save</button>
+                      </form>
+                    ) : (
+                      <>
+                        <span className="min-w-0 flex-1 truncate text-ink">{shown(t)}</span>
+                        <span className="label-caps text-dim">
+                          {t.id < 0
+                            ? "saving…"
+                            : t.productCount === 0
+                              ? "unused"
+                              : `on ${t.productCount} product${t.productCount === 1 ? "" : "s"}`}
+                        </span>
+                        <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => startRename(t)}>Rename</button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          data-danger
+                          disabled={pending}
+                          onClick={() => removeTag(t)}
+                          aria-label={`Delete tag ${t.name}`}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {rowError?.id === t.id && (
+                    <p className="mt-2 text-[13px] text-danger" role="alert">{rowError.message}</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <p className="label-caps border-t border-hairline pt-4 text-dim">tags group related packs and filter the catalog</p>
       </div>
     </>
   );

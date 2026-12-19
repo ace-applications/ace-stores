@@ -162,6 +162,7 @@ export interface AppSettings {
   policies_terms?: string;
   policies_privacy?: string;
   policies_refund?: string;
+  store_hidden?: string;
 }
 
 export function settings(req?: Request): Promise<AppSettings> {

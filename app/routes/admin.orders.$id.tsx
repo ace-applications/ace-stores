@@ -94,25 +94,22 @@ export default function AdminOrderDetail() {
     <>
       {toast}
       {dialog}
-      <p className="mb-2">
-        <Link to="/admin/orders" className="btn btn-ghost">
-          <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" className="me-1 inline-block">
-            <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Orders
-        </Link>
-      </p>
-      <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Order #{order.id}</h1>
-      <p className="mt-2 text-dim">
-        {formatDate(order.createdAt)} · {displayedLabel}
+      <Link to="/admin/orders" className="mb-3 inline-flex items-center gap-1 font-chrome text-[12.5px] font-bold tracking-[0.08em] text-dim uppercase transition-colors hover:text-ink">
+        <svg aria-hidden width="14" height="14" viewBox="0 0 16 16">
+          <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Orders
+      </Link>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Order #{order.id}</h1>
+        <span className="chip" data-on={displayedStatus === "paid"}>{displayedLabel}</span>
+      </div>
+      <p className="mt-2 text-[13.5px] text-dim">
+        {formatDate(order.createdAt)}
       </p>
 
-      {actionError && (
-        <p className="mt-4 text-[13px] text-danger" role="alert">{actionError}</p>
-      )}
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        <section className="panel rounded-2xl p-6">
+      <div className="mt-6 flex flex-col gap-6 lg:grid lg:grid-cols-[1.2fr_0.8fr]">
+        <section className="order-2 panel rounded-2xl p-6 lg:order-1">
           <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Items</h2>
           <div className="mt-4 space-y-3">
             {order.items.map((it) => (
@@ -131,7 +128,7 @@ export default function AdminOrderDetail() {
           <dl className="mt-6 space-y-2 text-[13.5px]">
             <div className="flex justify-between gap-3">
               <dt className="label-caps">Buyer</dt>
-              <dd className="text-ink">{order.user.name ? `${order.user.name} · ` : ""}{order.user.email}</dd>
+              <dd className="break-all text-end text-ink">{order.user.name ? `${order.user.name} · ` : ""}{order.user.email}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="label-caps">Payment ref</dt>
@@ -144,17 +141,7 @@ export default function AdminOrderDetail() {
           </dl>
         </section>
 
-        <div className="space-y-6">
-          {order.screenshotUrl && (
-            <section className="panel rounded-2xl p-6">
-              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Payment screenshot</h2>
-              <img
-                src={order.screenshotUrl}
-                alt={`Payment screenshot — order #${order.id}`}
-                className="mt-4 max-h-[28rem] w-full rounded-lg border border-hairline object-contain"
-              />
-            </section>
-          )}
+        <div className="order-1 space-y-6 lg:order-2">
           <section className="panel rounded-2xl p-6">
             <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Action</h2>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -171,7 +158,20 @@ export default function AdminOrderDetail() {
                 <p className="text-dim">This order is closed — no further actions apply.</p>
               )}
             </div>
+            {actionError && (
+              <p className="mt-4 text-[13px] text-danger" role="alert">{actionError}</p>
+            )}
           </section>
+          {order.screenshotUrl && (
+            <section className="panel rounded-2xl p-6">
+              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Payment screenshot</h2>
+              <img
+                src={order.screenshotUrl}
+                alt={`Payment screenshot — order #${order.id}`}
+                className="mt-4 max-h-[28rem] w-full rounded-lg border border-hairline object-contain"
+              />
+            </section>
+          )}
         </div>
       </div>
     </>

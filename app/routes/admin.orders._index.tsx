@@ -1,6 +1,6 @@
 import type { Route } from "./+types/admin.orders._index";
 import { useEffect, useState } from "react";
-import { Link, useLoaderData, useRevalidator, useSearchParams, type ShouldRevalidateFunctionArgs } from "react-router";
+import { Link, useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { formatDate, formatPrice } from "../data/products";
 import {
   adminApproveOrder,
@@ -13,12 +13,6 @@ import { friendlyError } from "../lib/errors";
 import { useConfirm, useToast } from "../components/admin-ux";
 
 const PAGE = 10;
-
-/** Only a change to the query refetches: mutations call revalidate() on
- *  purpose, and nothing else should re-run this read. */
-export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
-  return currentUrl.search !== nextUrl.search;
-}
 
 /** One page of the queue. Status and search are the service's job now — a
  *  client-side filter would only see the page that happens to be loaded. */
@@ -85,7 +79,7 @@ export default function AdminOrdersIndex() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState(q);
   const [busy, setBusy] = useState<number | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: number; message: string } | null>(null);
   const { ask, dialog } = useConfirm();
   const { show, toast } = useToast();
 
@@ -111,33 +105,30 @@ export default function AdminOrdersIndex() {
   const statusCount = (s: string) =>
     stats ? ((stats.orders as Record<string, number>)[s] ?? 0) : 0;
 
+  /** per-order optimistic status overlay — the row swipes before the network
+   *  answers and revalidation swaps the server value in. */
+  const [overlay, setOverlay] = useState<Record<number, string | undefined>>({});
+  const displayed = orders.map((o) =>
+    overlay[o.id] && overlay[o.id] !== o.status ? { ...o, status: overlay[o.id]! } : o,
+  );
+
   /** every mutation: run, swipe the row optimistically, then refresh */
   async function run(id: number, target: string, fn: () => Promise<unknown>, done?: string) {
     setBusy(id);
-    setActionError(null);
+    setRowError(null);
     // INP budget (web.dev): the click is the interaction, not the round trip.
-    // The row swipes to its target immediately; revalidation swaps the loader's
-    // truth in within the same render so the flash never lands. The overlay is
-    // per-order and converges exactly when the server value matches target.
     setOverlay((o) => ({ ...o, [id]: target }));
     try {
       await fn();
       if (done) show(done);
       revalidator.revalidate();
     } catch (e) {
-      setActionError(friendlyError(e, "That didn't save. Try again."));
+      setRowError({ id, message: friendlyError(e, "That didn't save. Try again.") });
       setOverlay((o) => ({ ...o, [id]: undefined }));
     } finally {
       setBusy(null);
     }
   }
-
-  /** per-order optimistic status overlay — the row swipes before the network
-   *  answers (INP budget) and revalidation swaps the server value back. */
-  const [overlay, setOverlay] = useState<Record<number, string | undefined>>({});
-  const displayed = orders.map((o) =>
-    overlay[o.id] && overlay[o.id] !== o.status ? { ...o, status: overlay[o.id]! } : o,
-  );
 
   const approve = (id: number) =>
     ask({
@@ -152,7 +143,7 @@ export default function AdminOrdersIndex() {
 
   const revoke = (id: number) =>
     ask({
-      title: `Revoke order #${id}?`,
+      title: `Revoke order #${id}? Downloads stop for the buyer.`,
       body: "This kills downloads for the buyer.",
       confirmLabel: "Revoke",
       danger: true,
@@ -166,7 +157,7 @@ export default function AdminOrdersIndex() {
     <>
       {dialog}
       {toast}
-      <div className="flex flex-wrap items-baseline justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Orders</h1>
         <label className="field flex max-w-xs items-center gap-2 py-1.5">
           <span className="sr-only">Search orders</span>
@@ -202,9 +193,6 @@ export default function AdminOrdersIndex() {
           </button>
         </p>
       )}
-      {actionError && (
-        <p className="mt-6 text-[13px] text-danger" role="alert">{actionError}</p>
-      )}
 
       <div className="desk-orders mt-6 space-y-4" aria-busy={busy !== null}>
         {!error && displayed.length === 0 ? (
@@ -216,36 +204,46 @@ export default function AdminOrdersIndex() {
           </div>
         ) : (
           displayed.map((o) => (
-            <article key={o.id} className="panel card-lift rounded-2xl p-5 sm:p-6" style={{ contentVisibility: "auto" }} aria-busy={busy === o.id}>
-              <header className="flex flex-wrap items-baseline justify-between gap-3">
-                <div>
-                  <div className="label-caps">Order <Link className="text-ink underline decoration-hairline" to={`/admin/orders/${o.id}`}>#{o.id}</Link></div>
-                  <div className="mt-1 text-[13.5px] text-dim">
-                    {formatDate(o.createdAt)} · {o.user.email}
+            <article key={o.id} className="panel rounded-2xl p-5 sm:p-6" style={{ contentVisibility: "auto" }} aria-busy={busy === o.id}>
+              <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="label-caps">Order</span>
+                    <span className="font-display text-lg leading-none font-bold text-ink tnum">#{o.id}</span>
+                    <span className="chip" data-on={o.status === "paid"}>{statusLabel(o.status)}</span>
                   </div>
-                  {o.user.name && <div className="text-[13.5px] text-dim">{o.user.name}</div>}
+                  <div className="mt-2 text-[13.5px] text-dim">
+                    {o.user.name && <span className="text-ink">{o.user.name}</span>}
+                    {o.user.name && <span aria-hidden> · </span>}
+                    <span className="break-all">{o.user.email}</span>
+                  </div>
+                  <div className="mt-0.5 text-[13px] text-dim tnum">{formatDate(o.createdAt)}</div>
                 </div>
                 <div className="text-end">
                   <div className="font-display text-xl font-bold price-display text-ink">{formatPrice(o.totalPrice)}</div>
-                  <div className="label-caps mt-1">{statusLabel(o.status)}</div>
                   {o.paymentReference && (
                     <div className="mt-1 text-[12.5px] text-dim tnum">Ref: {o.paymentReference}</div>
                   )}
                 </div>
               </header>
 
-              <div className="mt-5 space-y-2">
-                {o.items.map((it) => (
-                  <div key={it.id} className="flex items-baseline justify-between">
-                    <div className="text-ink">{it.title}</div>
-                    <div className="tnum text-dim">{formatPrice(it.price)}</div>
-                  </div>
-                ))}
-              </div>
+              <details className="mt-4">
+                <summary className="label-caps cursor-pointer">
+                  {o.items.length} item{o.items.length === 1 ? "" : "s"} — show contents
+                </summary>
+                <div className="mt-3 space-y-2">
+                  {o.items.map((it) => (
+                    <div key={it.id} className="flex items-baseline justify-between">
+                      <div className="text-ink">{it.title}</div>
+                      <div className="tnum text-dim">{formatPrice(it.price)}</div>
+                    </div>
+                  ))}
+                </div>
+              </details>
 
               {o.screenshotUrl && (
-                <details className="mt-5">
-                  <summary className="btn btn-ghost cursor-pointer">View payment screenshot</summary>
+                <details className="mt-4">
+                  <summary className="label-caps cursor-pointer">View payment screenshot</summary>
                   <img
                     src={o.screenshotUrl}
                     alt={`Payment screenshot — order #${o.id}`}
@@ -255,8 +253,11 @@ export default function AdminOrdersIndex() {
                 </details>
               )}
 
-              <footer className="mt-6 flex flex-wrap gap-2">
-                <Link to={`/admin/orders/${o.id}`} className="btn btn-ghost">Details</Link>
+              {rowError?.id === o.id && (
+                <p className="mt-4 text-[13px] text-danger" role="alert">{rowError.message}</p>
+              )}
+
+              <footer className="mt-5 flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
                 {o.status === "pending_payment" && (
                   <>
                     <button className="btn btn-primary" disabled={busy === o.id} data-busy={busy === o.id || undefined} onClick={() => void approve(o.id)}>Approve</button>
@@ -266,6 +267,7 @@ export default function AdminOrdersIndex() {
                 {o.status === "paid" && (
                   <button className="btn btn-ghost" disabled={busy === o.id} data-busy={busy === o.id || undefined} onClick={() => revoke(o.id)}>Revoke (kills downloads)</button>
                 )}
+                <Link to={`/admin/orders/${o.id}`} className="btn btn-ghost ms-auto">Details</Link>
               </footer>
             </article>
           ))

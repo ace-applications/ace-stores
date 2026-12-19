@@ -31,6 +31,13 @@ export default function AdminLayout() {
           <Outlet />
         )}
       </Shell>
+      {/* desk chrome: staff furniture only — no shop links, no buyer promise */}
+      <footer className="mt-16 border-t border-hairline">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 sm:px-6">
+          <span className="label-caps">ACE Stores — staff desk</span>
+          <span className="label-caps">orders · products · tags · settings</span>
+        </div>
+      </footer>
     </AdminGate>
   );
 }
@@ -42,8 +49,8 @@ function DeskSkeleton({ section }: { section: string }) {
   return (
     <div className="desk-skeleton" aria-busy="true" aria-live="polite" aria-label={`Loading ${section}`}>
       <div className="skeleton h-10 w-56" />
-      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
+      <div className="mt-6 grid grid-cols-2 gap-4">
+        {[0, 1].map((i) => (
           <div key={i} className="panel rounded-2xl p-5">
             <div className="skeleton h-4 w-20" />
             <div className="skeleton mt-3 h-8 w-16" />
