@@ -369,203 +369,251 @@ export function ProductEditor({
       {toast}
       {dialog}
 
-      <form onSubmit={save} className="panel rounded-2xl p-6">
-        <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Details</h2>
-        <div className="mt-5 space-y-4">
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+      <div className={creating ? "max-w-2xl" : ""}>
+        {!creating && (
+          <section className="panel flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4" aria-label="Storefront status">
             <div className="min-w-0">
-              <label className="label-caps" htmlFor="ed-title">Title</label>
-              <input id="ed-title" className="field mt-2" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+              <h2 className="label-caps">Storefront</h2>
+              <p className="mt-1 text-[13.5px] text-dim">
+                {displayedPublished
+                  ? "Live — buyers can see and buy this pack."
+                  : "Draft — hidden from the storefront. Only the desk sees it."}
+              </p>
             </div>
-            <div className="min-w-0">
-              <label className="label-caps" htmlFor="ed-price">Price (EGP)</label>
-              <input id="ed-price" className="field mt-2 tnum" type="number" value={price} onChange={(e) => setPrice(e.target.value)} required min={0} max={1e6} />
-              <span className="label-caps mt-1 block">whole EGP, no decimals</span>
-            </div>
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="label-caps" htmlFor="ed-desc">Description</label>
-              <div className="flex gap-1" role="tablist" aria-label="Description mode">
-                {(["write", "preview"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={descTab === tab}
-                    className="chip"
-                    data-on={descTab === tab}
-                    onClick={() => setDescTab(tab)}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {descTab === "write" ? (
-              <>
-                <textarea
-                  id="ed-desc"
-                  className="field mt-2 h-32"
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  maxLength={5e3}
-                  placeholder="**Bold**, *italic*, - lists, [links](https://…)"
-                />
-                <span className="label-caps mt-1 block">Markdown — preview before saving</span>
-              </>
-            ) : (
-              <div className="panel mt-2 min-h-32 rounded-xl p-4" role="tabpanel">
-                {desc.trim() ? (
-                  <Markdown source={desc} />
-                ) : (
-                  <span className="label-caps text-dim">Nothing to preview yet.</span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-        {errors.details && (
-          <p className="mt-4 text-[13px] text-danger" role="alert">{errors.details}</p>
+            <button
+              type="button"
+              className="chip shrink-0"
+              data-on={displayedPublished}
+              aria-pressed={displayedPublished}
+              disabled={publishing}
+              onClick={() => void togglePublished()}
+              aria-busy={publishing || undefined}
+            >
+              {publishing ? (displayedPublished ? "Unpublishing…" : "Publishing…") : displayedPublished ? "Live on storefront" : "Draft — hidden"}
+            </button>
+          </section>
         )}
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn btn-primary" disabled={savingDetails || creatingBusy || !saveable} data-busy={savingDetails || creatingBusy || undefined}>
-            {creating ? (creatingBusy ? "Creating…" : "Create draft") : savingDetails ? "Saving…" : dirty ? "Save changes" : "Saved"}
-          </button>
-          {!creating && (
-            <button type="button" className="chip" data-on={displayedPublished} aria-pressed={displayedPublished} disabled={publishing} onClick={() => void togglePublished()} aria-busy={publishing || undefined}>
-              {publishing ? (displayedPublished ? "Publishing…" : "Unpublishing…") : displayedPublished ? "Live on storefront" : "Draft — hidden"}
-            </button>
-          )}
-          {dirty && <span className="label-caps text-dim">unsaved changes</span>}
-        </div>
-      </form>
 
-      {!creating && (
-        <>
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-          <section className="panel flex flex-col rounded-2xl p-6 lg:col-span-2">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Preview</h2>
-            {showPreview ? (
-              <div className="mt-4 flex flex-wrap items-start gap-4">
-                <video
-                  controls
-                  preload="metadata"
-                  className="max-w-md w-full rounded-lg border border-hairline"
-                  src={previewSrc(product!.previewUrl) ?? undefined}
-                />
-                <div className="flex flex-col gap-2">
-                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
-                  <button type="button" className="btn btn-ghost" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
-                    {previewUpload ? "Uploading…" : "Replace preview"}
-                  </button>
-                  <button type="button" className="btn btn-ghost" data-danger disabled={Boolean(previewUpload)} onClick={() => removePreview()}>Remove preview</button>
-                  <span className="label-caps text-dim">plays on the pack page — buyers see it without buying</span>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 flex flex-wrap items-center gap-4">
-                <div className="flex h-40 w-40 items-center justify-center rounded-lg border border-hairline" aria-hidden>
-                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-dim">
-                    <path d="M13.5 8.5 17 6.5v7l-3.5-2M3.5 5.5h10v9h-10z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
-                  <button type="button" className="btn btn-primary" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
-                    {previewUpload ? "Uploading…" : "Upload preview"}
-                  </button>
-                  <span className="label-caps text-dim">mp4 · webm — uploads straight to storage</span>
-                </div>
-              </div>
-            )}
-            {previewUpload && <UploadMeter upload={previewUpload} />}
-            {errors.preview && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.preview}</p>}
-          </section>
-
-          <section className="panel flex flex-col rounded-2xl p-6">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Cover</h2>
-            <div className="mt-4 flex flex-wrap items-center gap-4">
-              {product!.thumbnailUrl ? (
-                <img src={product!.thumbnailUrl} alt={`Cover art for ${product!.title}`} className="h-40 w-40 shrink-0 rounded-lg border border-hairline object-cover" />
-              ) : (
-                <div className="h-40 w-40 shrink-0 rounded-lg border border-hairline" aria-hidden />
+        <div className={creating ? "" : "mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"}>
+          <div className="min-w-0 space-y-6">
+            <form onSubmit={save} className="panel rounded-2xl p-6">
+              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Details</h2>
+              {creating && (
+                <p className="mt-1 text-[13px] text-dim">
+                  Start with the name, price and description. Media, tags, files and publishing come next.
+                </p>
               )}
-              <div className="flex flex-col gap-2">
-                <input ref={thumbInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadThumb(f); e.target.value = ""; }} />
-                <button type="button" className="btn btn-ghost" disabled={Boolean(thumbUpload)} data-busy={Boolean(thumbUpload) || undefined} onClick={() => thumbInput.current?.click()}>
-                  {thumbUpload ? "Uploading…" : product!.thumbnailUrl ? "Replace cover" : "Upload cover"}
-                </button>
-                <span className="label-caps text-dim">png · jpg · webp</span>
+              <div className="mt-5 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+                  <div className="min-w-0">
+                    <label className="label-caps" htmlFor="ed-title">Title</label>
+                    <input id="ed-title" className="field mt-2" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="label-caps" htmlFor="ed-price">Price (EGP)</label>
+                    <input id="ed-price" className="field mt-2 tnum" type="number" value={price} onChange={(e) => setPrice(e.target.value)} required min={0} max={1e6} />
+                    <span className="label-caps mt-1 block">whole EGP, no decimals</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="label-caps" htmlFor="ed-desc">Description</label>
+                    <div className="flex gap-1" role="tablist" aria-label="Description mode">
+                      {(["write", "preview"] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          role="tab"
+                          aria-selected={descTab === tab}
+                          className="chip"
+                          data-on={descTab === tab}
+                          onClick={() => setDescTab(tab)}
+                        >
+                          {tab}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {descTab === "write" ? (
+                    <>
+                      <textarea
+                        id="ed-desc"
+                        className="field mt-2 h-32"
+                        value={desc}
+                        onChange={(e) => setDesc(e.target.value)}
+                        maxLength={5e3}
+                        placeholder="**Bold**, *italic*, - lists, [links](https://…)"
+                      />
+                      <span className="label-caps mt-1 block">Markdown — preview before saving</span>
+                    </>
+                  ) : (
+                    <div className="panel mt-2 min-h-32 rounded-xl p-4" role="tabpanel">
+                      {desc.trim() ? (
+                        <Markdown source={desc} />
+                      ) : (
+                        <span className="label-caps text-dim">Nothing to preview yet.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-            {thumbUpload && <UploadMeter upload={thumbUpload} />}
-            {errors.cover && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.cover}</p>}
-          </section>
-          </div>
+              {errors.details && (
+                <p className="mt-4 text-[13px] text-danger" role="alert">{errors.details}</p>
+              )}
+              <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-hairline pt-4">
+                <button type="submit" className="btn btn-primary" disabled={savingDetails || creatingBusy || !saveable} data-busy={savingDetails || creatingBusy || undefined}>
+                  {creating ? (creatingBusy ? "Creating…" : "Create draft") : savingDetails ? "Saving…" : dirty ? "Save changes" : "Saved"}
+                </button>
+                {dirty && <span className="label-caps text-dim">unsaved changes</span>}
+              </div>
+            </form>
 
-          <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-          <section className="panel flex flex-col rounded-2xl p-6">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Tags</h2>
-            <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
-              {tags.map((t) => {
-                const on = tagIds.includes(t.id);
-                return (
-                  <label key={t.id} className="chip cursor-pointer" data-on={on}>
-                    <input type="checkbox" checked={on} disabled={savingTags || addingTag} className="sr-only" onChange={(e) => toggleTag(t.id, e.target.checked)} />
-                    {t.name}
-                  </label>
-                );
-              })}
-              {tags.length === 0 && <span className="label-caps text-dim">no tags yet — create some on the tags page</span>}
-            </div>
-            {errors.tags && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.tags}</p>}
-            <div className="mt-4 flex gap-2">
-              <label className="sr-only" htmlFor="ed-newtag">New tag name</label>
-              <input id="ed-newtag" className="field max-w-xs" value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Create tag" />
-              <button type="button" className="btn btn-ghost" disabled={addingTag || !newTag.trim()} data-busy={addingTag || undefined} onClick={() => addTag()}>Add</button>
-            </div>
-          </section>
+            {!creating && (
+              <>
+                <section className="panel rounded-2xl p-6">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Preview</h2>
+                    <span className="label-caps text-dim">plays before buying</span>
+                  </div>
+                  {showPreview ? (
+                    <div className="mt-4 flex flex-wrap items-start gap-4">
+                      <video
+                        controls
+                        preload="metadata"
+                        className="max-w-md w-full rounded-lg border border-hairline"
+                        src={previewSrc(product!.previewUrl) ?? undefined}
+                      />
+                      <div className="flex flex-col gap-2">
+                        <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
+                        <button type="button" className="btn btn-ghost" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
+                          {previewUpload ? "Uploading…" : "Replace preview"}
+                        </button>
+                        <button type="button" className="btn btn-ghost" data-danger disabled={Boolean(previewUpload)} onClick={() => removePreview()}>Remove preview</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex flex-wrap items-center gap-4">
+                      <div className="flex h-40 w-40 items-center justify-center rounded-lg border border-hairline" aria-hidden>
+                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-dim">
+                          <path d="M13.5 8.5 17 6.5v7l-3.5-2M3.5 5.5h10v9h-10z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                        </svg>
+                      </div>
+                      <div className="flex flex-col items-start gap-2">
+                        <input ref={previewInput} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPreview(f); e.target.value = ""; }} />
+                        <button type="button" className="btn btn-primary" disabled={Boolean(previewUpload)} data-busy={Boolean(previewUpload) || undefined} onClick={() => previewInput.current?.click()}>
+                          {previewUpload ? "Uploading…" : "Upload preview"}
+                        </button>
+                        <span className="label-caps text-dim">mp4 · webm — uploads straight to storage</span>
+                      </div>
+                    </div>
+                  )}
+                  {previewUpload && <UploadMeter upload={previewUpload} />}
+                  {errors.preview && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.preview}</p>}
+                </section>
 
-          <section className="panel flex flex-col rounded-2xl p-6">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Files ({displayFiles.length})</h2>
-            <input ref={fileInput} type="file" accept=".zip,application/zip,application/x-zip-compressed,audio/mpeg,audio/wav,image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaterial(f); e.target.value = ""; }} />
-            {displayFiles.length === 0 ? (
-              <p className="mt-4 text-dim">No files attached yet.</p>
-            ) : (
-              <ul className="mt-4 space-y-2">
-                {displayFiles.map((f) => (
-                  <li key={f.id} className="flex items-center justify-between rounded-lg border border-hairline p-2">
-                    <span className="truncate text-ink">{f.name}</span>
-                    <span className="ms-2 flex items-center gap-3">
-                      {f.sizeBytes != null && <span className="tnum label-caps">{(f.sizeBytes / 1024 / 1024).toFixed(1)} MB</span>}
-                      <button type="button" className="btn btn-ghost" onClick={() => deleteFile(f.id)}>Remove</button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                <section className="panel rounded-2xl p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Files ({displayFiles.length})</h2>
+                      <p className="mt-1 text-[13px] text-dim">
+                        What buyers download after payment — zip, mp3, wav, png, jpg or webp.
+                      </p>
+                    </div>
+                    <input ref={fileInput} type="file" accept=".zip,application/zip,application/x-zip-compressed,audio/mpeg,audio/wav,image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaterial(f); e.target.value = ""; }} />
+                    <button type="button" className="btn btn-ghost shrink-0" disabled={Boolean(materialUpload)} data-busy={Boolean(materialUpload) || undefined} onClick={() => fileInput.current?.click()}>
+                      {materialUpload ? "Uploading…" : "Add file"}
+                    </button>
+                  </div>
+                  {displayFiles.length === 0 ? (
+                    <p className="mt-4 rounded-xl border border-dashed border-hairline px-4 py-6 text-center text-[13.5px] text-dim">
+                      No files attached yet.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-hairline overflow-hidden rounded-xl border border-hairline">
+                      {displayFiles.map((f) => (
+                        <li key={f.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                          <span className="min-w-0 truncate text-ink">{f.name}</span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            {f.sizeBytes != null && <span className="tnum label-caps">{(f.sizeBytes / 1024 / 1024).toFixed(1)} MB</span>}
+                            <button type="button" className="btn btn-ghost" onClick={() => deleteFile(f.id)}>Remove</button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {materialUpload && <UploadMeter upload={materialUpload} />}
+                  {errors.files && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.files}</p>}
+                </section>
+              </>
             )}
-            {materialUpload && <UploadMeter upload={materialUpload} />}
-            {errors.files && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.files}</p>}
-            <button type="button" className="btn btn-ghost mt-4" disabled={Boolean(materialUpload)} data-busy={Boolean(materialUpload) || undefined} onClick={() => fileInput.current?.click()}>
-              {materialUpload ? "Uploading…" : "Add file"}
-            </button>
-            <span className="label-caps mt-2 block text-dim">zip · mp3 · wav · png · jpg · webp</span>
-          </section>
           </div>
 
-          <section className="mt-6 rounded-2xl border border-danger/40 p-6">
-            <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-danger uppercase">Danger zone</h2>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[13px] text-dim">Deleting removes the storefront pack, its files and its tag links.</p>
-              <button type="button" className="btn btn-primary" data-danger disabled={deletingProduct} data-busy={deletingProduct || undefined} onClick={() => deleteProduct()}>
-                {deletingProduct ? "Deleting…" : "Delete product"}
-              </button>
-            </div>
-            {errors.danger && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.danger}</p>}
-          </section>
-        </>
-      )}
+          {!creating && (
+            <aside className="min-w-0 space-y-6">
+              <section className="panel rounded-2xl p-6">
+                <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Cover</h2>
+                <p className="mt-1 text-[13px] text-dim">Art shown on storefront cards and in the library.</p>
+                <div className="mt-4">
+                  {product!.thumbnailUrl ? (
+                    <img src={product!.thumbnailUrl} alt={`Cover art for ${product!.title}`} className="aspect-square w-full rounded-xl border border-hairline object-cover" />
+                  ) : (
+                    <div className="flex aspect-square w-full items-center justify-center rounded-xl border border-hairline" aria-hidden>
+                      <svg width="24" height="24" viewBox="0 0 20 20" fill="none" className="text-dim">
+                        <rect x="3" y="4" width="14" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                        <circle cx="7.5" cy="8.5" r="1.4" stroke="currentColor" strokeWidth="1.2" />
+                        <path d="m4.5 14 4-4 2.5 2.5 2-2 2.5 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </div>
+                  )}
+                  <input ref={thumbInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadThumb(f); e.target.value = ""; }} />
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button type="button" className={`btn ${product!.thumbnailUrl ? "btn-ghost" : "btn-primary"}`} disabled={Boolean(thumbUpload)} data-busy={Boolean(thumbUpload) || undefined} onClick={() => thumbInput.current?.click()}>
+                      {thumbUpload ? "Uploading…" : product!.thumbnailUrl ? "Replace cover" : "Upload cover"}
+                    </button>
+                    <span className="label-caps text-dim">png · jpg · webp</span>
+                  </div>
+                </div>
+                {thumbUpload && <UploadMeter upload={thumbUpload} />}
+                {errors.cover && <p className="mt-4 text-[13px] text-danger" role="alert">{errors.cover}</p>}
+              </section>
+
+              <section className="panel rounded-2xl p-6">
+                <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">Tags</h2>
+                <p className="mt-1 text-[13px] text-dim">Group this pack with related items in the storefront.</p>
+                <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
+                  {tags.map((t) => {
+                    const on = tagIds.includes(t.id);
+                    return (
+                      <label key={t.id} className="chip cursor-pointer" data-on={on}>
+                        <input type="checkbox" checked={on} disabled={savingTags || addingTag} className="sr-only" onChange={(e) => toggleTag(t.id, e.target.checked)} />
+                        {t.name}
+                      </label>
+                    );
+                  })}
+                  {tags.length === 0 && <span className="label-caps text-dim">no tags yet — create some on the tags page</span>}
+                </div>
+                {errors.tags && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.tags}</p>}
+                <div className="mt-4 flex gap-2">
+                  <label className="sr-only" htmlFor="ed-newtag">New tag name</label>
+                  <input id="ed-newtag" className="field min-w-0 flex-1" value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Create tag" />
+                  <button type="button" className="btn btn-ghost shrink-0" disabled={addingTag || !newTag.trim()} data-busy={addingTag || undefined} onClick={() => addTag()}>Add</button>
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-danger/40 p-6">
+                <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-danger uppercase">Danger zone</h2>
+                <p className="mt-2 text-[13px] text-dim">
+                  Deletes the storefront pack, its files and its tag links. Products with order history cannot be deleted.
+                </p>
+                <button type="button" className="btn btn-primary mt-4 w-full" data-danger disabled={deletingProduct} data-busy={deletingProduct || undefined} onClick={() => deleteProduct()}>
+                  {deletingProduct ? "Deleting…" : "Delete product"}
+                </button>
+                {errors.danger && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.danger}</p>}
+              </section>
+            </aside>
+          )}
+        </div>
+      </div>
 
       {busyUpload && <span className="sr-only" aria-live="polite">Upload in progress</span>}
       {dirty && !creating && <span className="sr-only" aria-live="polite">Product has unsaved changes</span>}

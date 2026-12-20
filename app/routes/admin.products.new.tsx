@@ -43,7 +43,7 @@ export default function AdminProductNew() {
         Products
       </Link>
       <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">New product</h1>
-      <p className="mt-2 text-dim">Drafts are hidden from the storefront until you publish.</p>
+      <p className="mt-2 text-dim">Create a draft first. You can add media, tags and files right after.</p>
       {error ? (
         <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">
           Failed to load tags

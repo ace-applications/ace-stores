@@ -27,13 +27,19 @@ export function HydrateFallback() {
   return (
     <>
       <div className="skeleton h-6 w-40" />
-      <div className="mt-6 panel rounded-2xl p-6">
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="skeleton h-[74px] sm:col-span-2" />
-          <div className="skeleton h-[74px]" />
-          <div className="skeleton h-[74px]" />
+      <div className="mt-6 panel rounded-2xl px-5 py-4">
+        <div className="skeleton h-4 w-64" />
+      </div>
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="space-y-6">
+          <div className="panel rounded-2xl p-6">
+            <div className="skeleton h-5 w-24" />
+            <div className="skeleton mt-5 h-[74px]" />
+            <div className="skeleton mt-4 h-32" />
+          </div>
+          <div className="panel h-48 rounded-2xl" />
         </div>
-        <div className="skeleton mt-4 h-9 w-24" />
+        <div className="panel h-96 rounded-2xl" />
       </div>
     </>
   );
@@ -53,9 +59,7 @@ export default function AdminProductEdit() {
       {!error && product ? (
         <>
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">{product.title}</h1>
-          <p className="mt-2 text-dim">
-            Product #{product.id} · {product.published ? "live on storefront" : "draft, hidden from buyers"}
-          </p>
+          <p className="mt-2 text-dim">Product #{product.id}</p>
           <div className="mt-6">
             <ProductEditor product={product} tags={tags} creating={false} />
           </div>
