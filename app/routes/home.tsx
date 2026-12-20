@@ -22,7 +22,7 @@ export async function loader() {
 export function meta({}: Route.MetaArgs) {
   return [
     ...pageMeta({
-      title: "ACE Stores — video transition packs & audio assets",
+      title: "Video Transition Packs & Audio Assets | ACE Stores",
       description:
         "Video transition packs and audio assets for editors and producers, made and sold by ACE. One price per pack, instant self-serve download to your library.",
       image: abs(logoMain),
@@ -91,10 +91,13 @@ export default function Home() {
       {/* ——— hero: the claim + the featured pack ————————————— */}
       <section className="grid items-center gap-10 pt-14 pb-16 lg:grid-cols-[7fr_5fr] lg:pt-20">
         <div className="rise-in">
-          <h1 className="font-display text-[clamp(2.4rem,6vw,5.4rem)] leading-[0.98] font-extrabold tracking-[-0.03em] text-ink uppercase">
-            Transitions.
+          {/* The H1 names what is sold — the old "Transitions. Sounds." line
+              carried no searchable phrase. Slightly smaller clamp so the
+              longer lines keep the display block's fit on one viewport. */}
+          <h1 className="font-display text-[clamp(1.9rem,4.6vw,4.1rem)] leading-[1.02] font-extrabold tracking-[-0.03em] text-ink uppercase">
+            Video transition packs.
             <br />
-            Sounds.
+            Audio assets.
             <br />
             <span className="text-accent-text">Made by ACE.</span>
           </h1>

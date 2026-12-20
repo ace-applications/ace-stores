@@ -38,7 +38,9 @@ export function meta({ matches }: Route.MetaArgs) {
         160,
       )
     : "Video transition packs and audio assets made by ACE.";
-  const image = abs(pack?.imageUrl ?? logoMain);
+  // A stable cover URL, not the presigned thumbnail: the signature dies in
+  // 300 s and every crawler reads the page later than that.
+  const image = pack ? abs(`/pack/${pack.slug}/cover`) : abs(logoMain);
 
   const metas: Route.MetaDescriptors = pageMeta({
     title,
@@ -60,7 +62,7 @@ export function meta({ matches }: Route.MetaArgs) {
             sku: String(pack.productId),
             category: FAMILY_LABEL[pack.family],
             brand: { "@type": "Brand", name: "ACE" },
-            image: [abs(pack.imageUrl ?? logoMain)],
+            image: [abs(`/pack/${pack.slug}/cover`)],
             offers: {
               "@type": "Offer",
               price: pack.price,

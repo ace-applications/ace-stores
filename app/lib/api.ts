@@ -34,6 +34,7 @@ export interface ProductShape {
   previewUrl: string | null;
   published: boolean; // drafts are hidden from the storefront
   thumbnailUrl: string | null; // presigned — EXPIRES, refetched per load
+  updatedAt?: string; // ISO; sitemap lastmod. Optional: older backends omit it
   files: { id: number; name: string; sizeBytes: number | null }[];
   tags: { id: number; name: string }[];
 }
@@ -255,6 +256,7 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
     size: totalBytes > 0 ? formatSize(totalBytes) : "",
     price: p.price,
     imageUrl: p.thumbnailUrl ?? undefined,
+    updatedAt: p.updatedAt,
     preview: previewSrc(p.previewUrl) ?? undefined,
     files: p.files.map((f) => ({ id: f.id, name: f.name })),
   };

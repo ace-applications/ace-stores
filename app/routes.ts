@@ -8,6 +8,8 @@ export default [
     index("routes/home.tsx"),
     route("catalog", "routes/catalog.tsx"),
     route("pack/:slug", "routes/pack.$slug.tsx"),
+    // stable cover URL for og:image / JSON-LD — the catalog thumbnail is presigned
+    route("pack/:slug/cover", "routes/pack.$slug.cover.ts"),
     route("checkout", "routes/checkout.tsx"),
     route("library", "routes/library.tsx"),
     route("account", "routes/account.tsx"),

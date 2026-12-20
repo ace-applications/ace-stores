@@ -4,6 +4,8 @@ import { useState } from "react";
 import { settings } from "../lib/api";
 import { Shell } from "../components/Shell";
 import { Markdown } from "../components/Markdown";
+import { abs, pageMeta } from "../lib/seo";
+import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 
 export async function loader({ request }: Route.LoaderArgs) {
   // no error swallowing: a missing backend must read as an error, not as
@@ -12,7 +14,12 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Store policies — ACE Stores" }];
+  return pageMeta({
+    title: "Store policies — ACE Stores",
+    description:
+      "ACE Stores terms of service, privacy policy and refund policy: the terms that govern every pack, payment and download.",
+    image: abs(logoMain),
+  });
 }
 
 const SECTIONS = [
@@ -29,7 +36,6 @@ export default function Policies() {
   const { config } = useLoaderData<typeof loader>();
   const available = SECTIONS.filter((s) => Boolean(config[s.key]));
   const [tab, setTab] = useState<Tab>((available[0]?.tab ?? "terms") as Tab);
-  const current = SECTIONS.find((s) => s.tab === tab);
 
   return (
     <Shell>
@@ -48,7 +54,7 @@ export default function Policies() {
         ) : (
           <>
             <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Policies">
-              {SECTIONS.filter((s) => config[s.key]).map((s) => (
+              {available.map((s) => (
                 <button
                   key={s.tab}
                   type="button"
@@ -63,19 +69,22 @@ export default function Policies() {
               ))}
             </div>
 
-            {current && (
+            {/* Every section ships in the HTML so crawlers and search engines
+                read all of it; the inactive ones are hidden with CSS only. */}
+            {available.map((s) => (
               <section
-                key={current.key}
-                id={`policy-${current.tab}`}
-                aria-labelledby={`policy-title-${current.tab}`}
+                key={s.tab}
+                id={`policy-${s.tab}`}
+                aria-labelledby={`policy-title-${s.tab}`}
+                hidden={tab !== s.tab}
                 className="mt-8"
               >
-                <h2 id={`policy-title-${current.tab}`} className="font-display text-2xl font-bold text-ink">
-                  {current.title}
+                <h2 id={`policy-title-${s.tab}`} className="font-display text-2xl font-bold text-ink">
+                  {s.title}
                 </h2>
-                <Markdown source={config[current.key] ?? null} className="mt-4 max-w-[68ch]" />
+                <Markdown source={config[s.key] ?? null} className="mt-4 max-w-[68ch]" />
               </section>
-            )}
+            ))}
           </>
         )}
 

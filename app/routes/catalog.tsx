@@ -59,9 +59,9 @@ export function meta({ matches }: Route.MetaArgs) {
   const data = match && "loaderData" in match ? (match.loaderData as { packs: Pack[] }) : undefined;
 
   const metas: Route.MetaDescriptors = pageMeta({
-    title: "Catalog — video transition packs & audio assets | ACE Stores",
+    title: "Shop Video Transition Packs & Audio Assets | ACE Stores",
     description:
-      "Browse every ACE pack: video transitions and audio assets, one price each. Filter by family and format, and see exact file lists before you buy.",
+      "Shop every ACE video transition pack and audio asset — one price each. Filter by family and format, and see exact file lists before you buy.",
     image: abs(logoMain),
   });
 
@@ -127,7 +127,13 @@ export default function Catalog() {
     <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="font-display text-4xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-          {familyFilter === "all" ? "The catalog" : FAMILY_LABEL[familyFilter]}
+          {/* The H1 names the goods for the query a buyer types, not the page
+              label — "The catalog" matched nothing on its own. */}
+          {familyFilter === "all"
+            ? "Video transitions & audio assets"
+            : familyFilter === "video"
+              ? "Video transition packs"
+              : "Audio asset packs"}
         </h1>
         <span className="label-caps tnum">
           {total} pack{total === 1 ? "" : "s"}

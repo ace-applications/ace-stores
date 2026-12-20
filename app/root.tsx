@@ -4,6 +4,7 @@ import {
   Links,
   Meta,
   Outlet,
+  redirect,
   Scripts,
   ScrollRestoration,
   useLoaderData,
@@ -59,6 +60,17 @@ export function headers() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
+  // One host, one protocol. The worker answers on http and on www too, so both
+  // must redirect to the canonical origin or search engines see two copies of
+  // every page. Local dev sets an http origin and is left alone.
+  const configured = import.meta.env.VITE_SITE_URL;
+  if (typeof configured === "string" && configured.startsWith("https://")) {
+    const target = new URL(configured);
+    const url = new URL(request.url);
+    if (url.protocol !== "https:" || url.host !== target.host) {
+      return redirect(`${target.origin}${url.pathname}${url.search}`, { status: 301 });
+    }
+  }
   try {
     return { storeHidden: (await settings(request)).store_hidden === "true" };
   } catch {
@@ -113,6 +125,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#0b0c10" />
+        {/* A hidden store serves a holding page on every URL. That page must
+            never be filed as a result, so the whole site goes noindex until the
+            store opens; route metas cannot undo this. */}
+        {rootData?.storeHidden && <meta name="robots" content="noindex, nofollow" />}
         <Meta />
         <Links />
         {/* Self-referencing canonical — filter permutations must not compete

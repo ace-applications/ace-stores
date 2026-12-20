@@ -1,4 +1,4 @@
-import { fetchCatalog } from "../lib/api";
+import { fetchCatalog, settings } from "../lib/api";
 import type { Pack } from "../data/products";
 import { siteOrigin } from "../lib/seo";
 
@@ -9,24 +9,40 @@ import { siteOrigin } from "../lib/seo";
  */
 export async function loader({ request }: { request: Request }) {
   const origin = siteOrigin(request);
-  const packs: Pack[] = await fetchCatalog().catch(() => []);
+  // A hidden store answers every URL with the holding page. Listing those URLs
+  // would invite crawlers to file the holding page, so the sitemap goes empty
+  // until the store is open again (the pages also carry noindex).
+  const hidden = await settings(request)
+    .then((s) => s.store_hidden === "true")
+    .catch(() => false);
+  const packs: Pack[] = hidden ? [] : await fetchCatalog().catch(() => []);
 
-  const urls: { loc: string; priority: string; changefreq: string }[] = [
-    { loc: `${origin}/`, priority: "1.0", changefreq: "daily" },
-    { loc: `${origin}/catalog`, priority: "0.9", changefreq: "daily" },
-  ];
-  for (const pack of packs) {
-    urls.push({ loc: `${origin}/pack/${pack.slug}`, priority: "0.8", changefreq: "weekly" });
-  }
+  // Date-only W3C lastmod. A pack the backend reports no date for gets none:
+  // a made-up date is worse than a missing one.
+  const day = (iso?: string) => (iso ? String(iso).slice(0, 10) : undefined);
+  const newest = packs.reduce<string | undefined>(
+    (latest, p) => (p.updatedAt && (!latest || p.updatedAt > latest) ? p.updatedAt : latest),
+    undefined,
+  );
+
+  const urls: { loc: string; lastmod?: string }[] = hidden
+    ? []
+    : [
+        { loc: `${origin}/`, lastmod: day(newest) },
+        { loc: `${origin}/catalog`, lastmod: day(newest) },
+        ...packs.map((pack) => ({
+          loc: `${origin}/pack/${pack.slug}`,
+          lastmod: day(pack.updatedAt),
+        })),
+        { loc: `${origin}/policies` },
+      ];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls
   .map(
     (u) => `  <url>
-    <loc>${u.loc}</loc>
-    <changefreq>${u.changefreq}</changefreq>
-    <priority>${u.priority}</priority>
+    <loc>${u.loc}</loc>${u.lastmod ? `\n    <lastmod>${u.lastmod}</lastmod>` : ""}
   </url>`,
   )
   .join("\n")}
@@ -36,7 +52,7 @@ ${urls
   return new Response(xml, {
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": hidden ? "no-store" : "public, max-age=3600",
     },
   });
 }
