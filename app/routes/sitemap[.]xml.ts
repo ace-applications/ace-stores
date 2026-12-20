@@ -25,8 +25,11 @@ export async function loader({ request }: { request: Request }) {
     undefined,
   );
 
+  // An empty <urlset> fails many sitemap validators ("required tag: url"),
+  // so even a hidden store lists the homepage. The page itself carries
+  // noindex, so Google will not file it.
   const urls: { loc: string; lastmod?: string }[] = hidden
-    ? []
+    ? [{ loc: `${origin}/` }]
     : [
         { loc: `${origin}/`, lastmod: day(newest) },
         { loc: `${origin}/catalog`, lastmod: day(newest) },
