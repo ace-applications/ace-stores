@@ -74,7 +74,7 @@ export default function ResetPassword() {
               <span className="label-caps mt-1 block">8 characters minimum</span>
             </label>
             <label className="block">
-              <span className="label-caps">repeat it</span>
+              <span className="label-caps">re-enter new password</span>
               <input
                 type="password"
                 className="field mt-1.5 w-full"

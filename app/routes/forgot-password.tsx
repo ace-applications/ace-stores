@@ -46,7 +46,7 @@ export default function ForgotPassword() {
           <>
             <p className="mt-3 text-[14px] leading-relaxed text-dim">
               If that address has an account, the reset link is on its way. It works once and
-              expires in an hour.
+              expires in an hour. <br /> Check you spam folder.
             </p>
             <Link to="/sign-in" className="btn btn-ghost mt-6">
               back to sign in
