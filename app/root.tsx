@@ -50,7 +50,7 @@ export const links: Route.LinksFunction = () => [
 export function headers() {
   return {
     "Cache-Control": "private, no-cache",
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
@@ -60,16 +60,20 @@ export function headers() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  // One host, one protocol. The worker answers on http and on www too, so both
-  // must redirect to the canonical origin or search engines see two copies of
-  // every page. Local dev sets an http origin and is left alone.
+  const url = new URL(request.url);
+  // Normalize the path: collapse repeated slashes and drop a trailing slash
+  // (except on the root). A stray "//" or "/catalog/" must not become a
+  // separate, competing URL or a 500.
+  let path = url.pathname.replace(/\/{2,}/g, "/");
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  // One host, one protocol in production. Local dev sets an http origin and is
+  // left alone, so the dev server keeps working.
   const configured = import.meta.env.VITE_SITE_URL;
-  if (typeof configured === "string" && configured.startsWith("https://")) {
-    const target = new URL(configured);
-    const url = new URL(request.url);
-    if (url.protocol !== "https:" || url.host !== target.host) {
-      return redirect(`${target.origin}${url.pathname}${url.search}`, { status: 301 });
-    }
+  const prod = typeof configured === "string" && configured.startsWith("https://");
+  const targetOrigin = prod ? new URL(configured as string).origin : url.origin;
+  const hostMismatch = prod && (url.protocol !== "https:" || url.host !== new URL(configured as string).host);
+  if (hostMismatch || path !== url.pathname) {
+    return redirect(`${targetOrigin}${path}${url.search}`, { status: 301 });
   }
   try {
     return { storeHidden: (await settings(request)).store_hidden === "true" };

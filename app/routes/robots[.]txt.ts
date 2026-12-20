@@ -6,11 +6,11 @@ export function loader({ request }: { request: Request }) {
 User-agent: *
 Allow: /
 
-# Account, cart and staff surfaces have nothing to index
+# Account, cart and staff surfaces have nothing to index. /sign-in is left
+# crawlable so Google can read its noindex tag instead of filing the URL.
 Disallow: /admin
 Disallow: /checkout
 Disallow: /library
-Disallow: /sign-in
 
 Sitemap: ${siteOrigin(request)}/sitemap.xml
 `;
