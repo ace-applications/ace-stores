@@ -1,7 +1,7 @@
 import type { Route } from "./+types/catalog";
 import { useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { FAMILY_LABEL, type Family, type Pack } from "../data/products";
-import { fetchCatalogFacets, fetchCatalogPage } from "../lib/api";
+import { fetchCatalogFacets, fetchCatalogPage, settings } from "../lib/api";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { PackCard } from "../components/PackCard";
@@ -11,7 +11,7 @@ const PAGE = 12;
 type Sort = "new" | "price-asc" | "price-desc";
 const SORTS: Sort[] = ["new", "price-asc", "price-desc"];
 
-const EMPTY_FACETS = { total: 0, families: [], formats: [] };
+const EMPTY_FACETS = { total: 0, families: [], formats: [], tags: [] };
 
 /** Filters, sort and page live in the URL, because the service does the
  *  filtering now — a client-side filter over one page would search a page. */
@@ -19,6 +19,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const familyParam = params.get("family");
   const family = familyParam === "video" || familyParam === "audio" ? familyParam : undefined;
+  const tagParam = params.get("tag");
+  const tag = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : undefined;
   const formatParam = params.get("format");
   const format = formatParam && /^[a-z0-9]{1,12}$/i.test(formatParam) ? formatParam.toUpperCase() : undefined;
   const sortParam = params.get("sort");
@@ -26,16 +28,26 @@ export async function loader({ request }: Route.LoaderArgs) {
   const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
 
   try {
-    const [catalog, facets] = await Promise.all([
-      fetchCatalogPage({ family, format, sort, limit: PAGE, offset: page * PAGE }),
+    const [catalog, facets, s] = await Promise.all([
+      fetchCatalogPage({ family, tag, format, sort, limit: PAGE, offset: page * PAGE }),
       fetchCatalogFacets(),
+      settings(request).catch(() => ({}) as { storefront_tags?: string }),
     ]);
+    const chosenTagIds = (s.storefront_tags ?? "")
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const tagFilters = chosenTagIds.length
+      ? (facets.tags ?? []).filter((t) => chosenTagIds.includes(t.id))
+      : [];
     return {
       packs: catalog.rows,
       total: catalog.total,
       facets,
+      tagFilters,
       page,
       family: family ?? null,
+      tag: tag ?? null,
       format: format ?? null,
       sort,
       error: false,
@@ -45,8 +57,10 @@ export async function loader({ request }: Route.LoaderArgs) {
       packs: [] as Pack[],
       total: 0,
       facets: EMPTY_FACETS,
+      tagFilters: [] as { id: number; name: string; count: number }[],
       page,
       family: family ?? null,
+      tag: tag ?? null,
       format: format ?? null,
       sort,
       error: true,
@@ -103,7 +117,7 @@ export function meta({ matches }: Route.MetaArgs) {
 type FamilyFilter = "all" | Family;
 
 export default function Catalog() {
-  const { packs, total, facets, page, family, format, sort, error } = useLoaderData<typeof loader>();
+  const { packs, total, facets, tagFilters, page, family, tag, format, sort, error } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
   const familyFilter: FamilyFilter = family ?? "all";
@@ -158,6 +172,28 @@ export default function Catalog() {
             </button>
           ))}
         </div>
+
+        {tagFilters.length > 0 && (
+          <div
+            className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            role="group"
+            aria-label="Tags"
+          >
+            {tagFilters.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="chip shrink-0"
+                data-on={tag === t.id}
+                aria-pressed={tag === t.id}
+                onClick={() => setParam("tag", tag === t.id ? null : String(t.id))}
+              >
+                {t.name}{" "}
+                <span className={tag === t.id ? "tnum" : "tnum text-dim"}>{t.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {facets.formats.length > 0 && (
           <div
@@ -229,7 +265,9 @@ export default function Catalog() {
               ? "We couldn't load the catalog just now. Try again in a moment."
               : total > 0
                 ? "The catalog changed while you were paging — start again from the first page."
-                : format
+                : tag
+                  ? "No packs carry that tag yet — try clearing the tag."
+                  : format
                   ? `No packs ship in ${format} yet — try clearing the format.`
                   : familyFilter === "all"
                     ? "No packs in the catalog yet."

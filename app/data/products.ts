@@ -34,6 +34,8 @@ export interface Pack {
   preview?: string;
   /** deliverable files (id/name) — download URLs are minted per file */
   files?: { id: number; name: string }[];
+  /** raw product tags — storefront tag filters match on these ids */
+  tags?: { id: number; name: string }[];
   /** last product edit from the backend (ISO) — sitemap lastmod only */
   updatedAt?: string;
 }

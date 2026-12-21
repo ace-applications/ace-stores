@@ -164,6 +164,8 @@ export interface AppSettings {
   policies_privacy?: string;
   policies_refund?: string;
   store_hidden?: string;
+  featured_product?: string;
+  storefront_tags?: string;
 }
 
 export function settings(req?: Request): Promise<AppSettings> {
@@ -259,6 +261,7 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
     updatedAt: p.updatedAt,
     preview: previewSrc(p.previewUrl) ?? undefined,
     files: p.files.map((f) => ({ id: f.id, name: f.name })),
+    tags: p.tags,
   };
 }
 
@@ -276,6 +279,7 @@ export function fetchCatalog(): Promise<Pack[]> {
 
 export interface CatalogQuery {
   family?: "video" | "audio";
+  tag?: number;
   format?: string;
   sort?: "new" | "price-asc" | "price-desc";
   offset?: number;
@@ -286,6 +290,7 @@ export interface CatalogQuery {
 export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
   const params = new URLSearchParams();
   if (q.family) params.set("family", q.family);
+  if (q.tag) params.set("tag", String(q.tag));
   if (q.format) params.set("format", q.format);
   if (q.sort && q.sort !== "new") params.set("sort", q.sort);
   if (q.limit) params.set("limit", String(q.limit));
@@ -299,6 +304,18 @@ export interface CatalogFacets {
   total: number;
   families: { value: "video" | "audio"; count: number }[];
   formats: { value: string; count: number }[];
+  tags: { id: number; name: string; count: number }[];
+}
+
+export interface TagShape {
+  id: number;
+  name: string;
+  productCount?: number;
+}
+
+/** Public tag list — id/name and usage counts, used by the storefront tag chips. */
+export function fetchTags(req?: Request): Promise<TagShape[]> {
+  return api<TagShape[]>("/tags", undefined, req);
 }
 
 /** Filter chip sources and their counts — the catalog page must not download

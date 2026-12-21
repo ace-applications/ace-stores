@@ -1,15 +1,29 @@
 import type { Route } from "./+types/library";
-import { Link, useLoaderData } from "react-router";
+import { Link, useLoaderData, useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { formatDate, formatDay, formatPrice, ORDER_STATUS_LABEL } from "../data/products";
-import { authClient, fetchCatalog } from "../lib/api";
+import { authClient, fetchCatalog, fetchTags, settings } from "../lib/api";
 import { ORDERS_PAGE, useStore } from "../lib/store";
 import { OrderLine } from "../components/OrderLine";
 import { RowsSkeleton } from "../components/Pending";
 import { Shell } from "../components/Shell";
 
-export async function loader() {
-  return { packs: await fetchCatalog() };
+export async function loader({ request }: Route.LoaderArgs) {
+  const [packs, s, allTags] = await Promise.all([
+    fetchCatalog(),
+    settings(request).catch(() => ({}) as { storefront_tags?: string }),
+    fetchTags(request).catch(() => []),
+  ]);
+  const chosenIds = (s.storefront_tags ?? "")
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const nameById = new Map(allTags.map((t) => [t.id, t.name]));
+  const filterTags = chosenIds.flatMap((id) => {
+    const name = nameById.get(id);
+    return name ? [{ id, name }] : [];
+  });
+  return { packs, filterTags };
 }
 
 export function meta({}: Route.MetaArgs) {
@@ -18,7 +32,8 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Library() {
-  const { packs } = useLoaderData<typeof loader>();
+  const { packs, filterTags } = useLoaderData<typeof loader>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const store = useStore();
   const { data: session, isPending: sessionPending } = authClient.useSession();
   const email = session?.user?.email ?? "";
@@ -148,6 +163,30 @@ export default function Library() {
     );
   }
 
+  // storefront tag chips: chosen in admin settings; filtering happens on the
+  // owned items, so an order with no matching pack drops out of the shelf
+  const tagParam = searchParams.get("tag");
+  const requestedTag = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : null;
+  const selectedTag =
+    requestedTag !== null && filterTags.some((t) => t.id === requestedTag) ? requestedTag : null;
+  const setTag = (value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("tag", value);
+    else next.delete("tag");
+    setSearchParams(next, { replace: true });
+  };
+  const shownOrders =
+    selectedTag === null
+      ? store.orders.map((order) => ({ order, items: order.items }))
+      : store.orders
+          .map((order) => ({
+            order,
+            items: order.items.filter((it) =>
+              packs.find((p) => p.productId === it.productId)?.tags?.some((t) => t.id === selectedTag),
+            ),
+          }))
+          .filter((x) => x.items.length > 0);
+
   return (
     <Shell>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -157,28 +196,60 @@ export default function Library() {
         <span className="label-caps tnum max-w-[16rem] truncate sm:max-w-none">{email}</span>
       </div>
 
-      {store.orders.map((order) => (
-        <section key={order.id} className="mt-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-2">
-            <h2 className="font-chrome text-sm font-bold tracking-[0.09em] text-accent-text uppercase">
-              order {order.id} ·{" "}
-              <span className="!text-dim">{ORDER_STATUS_LABEL[order.status] ?? order.status}</span>
-            </h2>
-            <span className="label-caps tnum">{formatDate(order.createdAt)}</span>
-          </div>
-          <ul>
-            {order.items.map((it) => (
-              <OrderLine
-                key={it.id}
-                item={it}
-                order={order}
-                pack={packs.find((p) => p.productId === it.productId)}
-                email={email}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {filterTags.length > 0 && (
+        <div
+          className="mt-5 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter your shelf by tag"
+        >
+          {filterTags.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="chip"
+              data-on={selectedTag === t.id}
+              aria-pressed={selectedTag === t.id}
+              onClick={() => setTag(selectedTag === t.id ? null : String(t.id))}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {selectedTag !== null && shownOrders.length === 0 ? (
+        <div className="panel mt-8 rounded-2xl px-6 py-12 text-center">
+          <p className="font-display text-xl font-bold text-ink">
+            No packs in your shelf carry that tag.
+          </p>
+          <button type="button" className="btn btn-ghost mt-4" onClick={() => setTag(null)}>
+            clear tag
+          </button>
+        </div>
+      ) : (
+        shownOrders.map(({ order, items }) => (
+          <section key={order.id} className="mt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-2">
+              <h2 className="font-chrome text-sm font-bold tracking-[0.09em] text-accent-text uppercase">
+                order {order.id} ·{" "}
+                <span className="!text-dim">{ORDER_STATUS_LABEL[order.status] ?? order.status}</span>
+              </h2>
+              <span className="label-caps tnum">{formatDate(order.createdAt)}</span>
+            </div>
+            <ul>
+              {items.map((it) => (
+                <OrderLine
+                  key={it.id}
+                  item={it}
+                  order={order}
+                  pack={packs.find((p) => p.productId === it.productId)}
+                  email={email}
+                />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
 
       <section className="mt-14" aria-busy={paging || undefined}>
         <h2 className="label-caps">order history</h2>

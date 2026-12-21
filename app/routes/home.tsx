@@ -2,7 +2,7 @@ import type { Route } from "./+types/home";
 import { useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { formatPrice, type Pack } from "../data/products";
-import { fetchCatalog } from "../lib/api";
+import { fetchCatalog, settings } from "../lib/api";
 import { organizationJsonLd } from "../root";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
@@ -11,11 +11,15 @@ import { CoverArt } from "../components/CoverArt";
 import { Markdown } from "../components/Markdown";
 import { useStore } from "../lib/store";
 
-export async function loader() {
+export async function loader({ request }: Route.LoaderArgs) {
   try {
-    return { packs: await fetchCatalog(), error: false };
+    const [packs, s] = await Promise.all([
+      fetchCatalog(),
+      settings(request).catch(() => ({}) as { featured_product?: string }),
+    ]);
+    return { packs, featuredProduct: s.featured_product?.trim() || null, error: false };
   } catch {
-    return { packs: [], error: true };
+    return { packs: [] as Pack[], featuredProduct: null, error: true };
   }
 }
 
@@ -47,13 +51,17 @@ const TENETS = [
 ];
 
 export default function Home() {
-  const { packs, error } = useLoaderData<typeof loader>();
+  const { packs, featuredProduct, error } = useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
   const store = useStore();
   const { addToCart } = store;
-  // Hero shows merchandise that can show itself: the first pack with a real
-  // demo, so the featured slot never advertises a player it cannot play.
-  const featured = packs.find((p) => p.preview) ?? packs[0];
+  // Hero: the admin-picked featured product when it is live, otherwise the
+  // first pack with a real demo, so the featured slot never advertises a
+  // player it cannot play.
+  const featured =
+    (featuredProduct ? packs.find((p) => String(p.productId) === featuredProduct) : undefined) ??
+    packs.find((p) => p.preview) ??
+    packs[0];
   const inCart = featured ? store.cart.includes(featured.id) : false;
   const owned = featured ? store.hydrated && store.inLibrary(featured.productId) : false;
   const [playingFeatured, setPlayingFeatured] = useState(false);

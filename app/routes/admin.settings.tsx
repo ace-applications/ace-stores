@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 import {
   adminExport,
+  adminProductsPage,
   adminSettings,
+  adminTags,
   adminUpdateSettings,
 } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
@@ -12,9 +14,26 @@ import { useConfirm, useToast } from "../components/admin-ux";
 /** clientLoader on purpose: see admin.tsx — SSR would send no session cookie. */
 export async function clientLoader() {
   try {
-    return { settings: await adminSettings(), error: false } as const;
+    const [settings, products, tags] = await Promise.all([
+      adminSettings(),
+      adminProductsPage({ limit: 200 }),
+      adminTags(),
+    ]);
+    return {
+      settings,
+      liveProducts: products.rows
+        .filter((p) => p.published)
+        .map((p) => ({ id: p.id, title: p.title })),
+      tags: tags.map((t) => ({ id: t.id, name: t.name })),
+      error: false,
+    } as const;
   } catch {
-    return { settings: {} as Record<string, string>, error: true } as const;
+    return {
+      settings: {} as Record<string, string>,
+      liveProducts: [] as { id: number; title: string }[],
+      tags: [] as { id: number; name: string }[],
+      error: true,
+    } as const;
   }
 }
 
@@ -66,11 +85,14 @@ const POLICY_FIELDS: Field[] = [
 ];
 
 const ALL_FIELDS = [...CHECKOUT_FIELDS, ...STOREFRONT_FIELDS, ...POLICY_FIELDS];
+// picked with controls, not text inputs; still part of the same draft + save
+const CHOICE_KEYS = ["featured_product", "storefront_tags"] as const;
+const ALL_KEYS = [...ALL_FIELDS.map((f) => f.key), ...CHOICE_KEYS];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AdminSettings() {
-  const { settings, error } = useLoaderData<typeof clientLoader>();
+  const { settings, liveProducts, tags, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -89,11 +111,11 @@ export default function AdminSettings() {
   // form from whatever the failed load's empty value was
   const baseline = settings;
   useEffect(() => {
-    setDraft(Object.fromEntries(ALL_FIELDS.map((f) => [f.key, baseline[f.key] ?? ""])));
+    setDraft(Object.fromEntries(ALL_KEYS.map((k) => [k, baseline[k] ?? ""])));
   }, [baseline]);
 
   const changed =
-    !error && ALL_FIELDS.some((f) => (draft[f.key] ?? "") !== (baseline[f.key] ?? ""));
+    !error && ALL_KEYS.some((k) => (draft[k] ?? "") !== (baseline[k] ?? ""));
 
   useEffect(() => {
     if (!changed) return;
@@ -118,7 +140,7 @@ export default function AdminSettings() {
     setSaving(true);
     setSaveError(null);
     try {
-      await adminUpdateSettings(Object.fromEntries(ALL_FIELDS.map((f) => [f.key, draft[f.key] ?? ""])));
+      await adminUpdateSettings(Object.fromEntries(ALL_KEYS.map((k) => [k, draft[k] ?? ""])));
       show("Settings saved");
       revalidator.revalidate();
     } catch (err) {
@@ -180,6 +202,17 @@ export default function AdminSettings() {
   }
 
   const setField = (key: string, value: string) => setDraft((d) => ({ ...d, [key]: value }));
+
+  const activeTagIds = (draft.storefront_tags ?? "")
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const toggleStoreTag = (id: number) => {
+    const next = activeTagIds.includes(id)
+      ? activeTagIds.filter((x) => x !== id)
+      : [...activeTagIds, id];
+    setField("storefront_tags", next.join(","));
+  };
 
   return (
     <>
@@ -286,6 +319,56 @@ export default function AdminSettings() {
               {STOREFRONT_FIELDS.map((f) => (
                 <FieldInput key={f.key} f={f} value={draft[f.key] ?? ""} onChange={(v) => setField(f.key, v)} />
               ))}
+              <div className="min-w-0">
+                <label className="label-caps" htmlFor="set-featured_product">Featured product</label>
+                <select
+                  id="set-featured_product"
+                  className="field mt-2 w-full"
+                  value={draft.featured_product ?? ""}
+                  onChange={(e) => setField("featured_product", e.target.value)}
+                >
+                  <option value="">Automatic — first live pack with a preview</option>
+                  {liveProducts.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">
+                  The pack shown in the landing page hero. Only live products can be featured; if the
+                  chosen product goes back to draft, the automatic pick is used.
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span id="set-storefront-tags" className="label-caps">Storefront tags</span>
+                <div
+                  className="mt-2 flex flex-wrap gap-2"
+                  role="group"
+                  aria-labelledby="set-storefront-tags"
+                >
+                  {tags.map((t) => {
+                    const on = activeTagIds.includes(t.id);
+                    return (
+                      <label key={t.id} className="chip cursor-pointer" data-on={on}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          className="sr-only"
+                          onChange={() => toggleStoreTag(t.id)}
+                        />
+                        {t.name}
+                      </label>
+                    );
+                  })}
+                  {tags.length === 0 && (
+                    <span className="label-caps text-dim">no tags yet — create some on the tags page</span>
+                  )}
+                </div>
+                <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">
+                  Tags shown as filter chips on the catalog page and in the buyer&apos;s library.
+                  Empty shows no tag chips.
+                </span>
+              </div>
             </div>
           </section>
 
