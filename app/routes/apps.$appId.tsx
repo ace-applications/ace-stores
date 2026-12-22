@@ -3,6 +3,7 @@ import { Link, useLoaderData } from "react-router";
 import { formatPrice } from "../data/products";
 import { fetchApp, settings, type AppShape, type ProductShape } from "../lib/api";
 import { errorStatus } from "../lib/errors";
+import { featureLabel } from "../lib/features";
 import { abs, clamp, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { AppMonogram } from "../components/AppMonogram";
@@ -90,21 +91,6 @@ export function meta({ matches }: Route.MetaArgs) {
 
 function tierOrder(tier: ProductShape): number {
   return tier.grantsTier === "free" ? 0 : tier.grantsTier === "pro" ? 1 : 2;
-}
-
-/** Buyers read the label before "|" when the desk supplies one; otherwise the
- *  stored key is humanized ("peak_normalization" → "Peak normalization"). */
-function featureLabel(raw: string): string {
-  const [label, key] = raw.split("|");
-  if (key !== undefined && label.trim()) return label.trim();
-  const clean = (key ?? raw)
-    .trim()
-    .replace(/^(pro|free)\./i, "")
-    .replace(/[._-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!clean) return raw;
-  return clean[0].toUpperCase() + clean.slice(1);
 }
 
 export default function AppDetail() {

@@ -51,7 +51,8 @@ export default function AdminAppNew() {
         New app
       </h1>
       <p className="mt-2 text-dim">
-        Create the app record first. A cover, tags and its Free and Pro products come next.
+        Fill in the app details. You can add a cover, tags and its Free and Pro products after
+        you create it.
       </p>
       {error ? (
         <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">

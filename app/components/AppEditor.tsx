@@ -11,6 +11,7 @@ import {
   type AdminTag,
 } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
+import { featureKey, featureLabel } from "../lib/features";
 import { useToast } from "./admin-ux";
 import { uploadToBucket } from "./ProductEditor";
 
@@ -20,7 +21,82 @@ const lines = (text: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+/** Default callback for ACE desktop apps (see @ace/authorizer-sdk). */
+const DEFAULT_REDIRECT = "ace-auth://callback";
+
+const H2 = "font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase";
 const HINT = "mt-1 block text-[12.5px] leading-snug text-dim";
+
+/** One feature list field with a live preview of the labels buyers will see. */
+function FeatureField({
+  id,
+  label,
+  hint,
+  placeholder,
+  value,
+  onChange,
+  action,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  placeholder: string;
+  value: string;
+  onChange: (next: string) => void;
+  action?: React.ReactNode;
+}) {
+  const rows = lines(value);
+  const shown = rows.slice(0, 6).map(featureLabel);
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <label className="label-caps" htmlFor={id}>
+          {label}
+        </label>
+        {action}
+      </div>
+      <textarea
+        id={id}
+        className="field mt-2 h-32"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+      />
+      <span className={`${HINT} sm:min-h-[2.5em]`}>{hint}</span>
+      {rows.length > 0 && (
+        <div className="mt-3 border-t border-hairline pt-3">
+          <span className="label-caps text-dim">Buyers see</span>
+          <ul className="mt-2 space-y-1">
+            {shown.map((text, i) => (
+              <li key={`${i}-${text}`} className="flex items-start gap-2 text-[13.5px] text-ink">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  className="mt-1 shrink-0 text-dim"
+                  aria-hidden
+                >
+                  <path
+                    d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="min-w-0 break-words">{text}</span>
+              </li>
+            ))}
+            {rows.length > 6 && (
+              <li className="text-[12.5px] text-dim">and {rows.length - 6} more</li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Editor for one desktop app — create mode (`app = null`) or edit mode.
  *  License products point at this app by `appId` (set in the asset editor). */
@@ -49,7 +125,9 @@ export function AppEditor({
   const [description, setDescription] = useState(app?.description ?? "");
   const [freeFeatures, setFreeFeatures] = useState((app?.freeFeatures ?? []).join("\n"));
   const [proFeatures, setProFeatures] = useState((app?.proFeatures ?? []).join("\n"));
-  const [redirects, setRedirects] = useState((app?.allowedRedirects ?? []).join("\n"));
+  const [redirects, setRedirects] = useState(
+    (app?.allowedRedirects ?? [DEFAULT_REDIRECT]).join("\n"),
+  );
   const [graceHours, setGraceHours] = useState(String(app?.offlineGraceHours ?? 24));
   const [status, setStatus] = useState<"active" | "inactive">(app?.status ?? "active");
 
@@ -76,7 +154,7 @@ export function AppEditor({
       setDescription("");
       setFreeFeatures("");
       setProFeatures("");
-      setRedirects("");
+      setRedirects(DEFAULT_REDIRECT);
       setGraceHours("24");
       setStatus("active");
     }
@@ -93,6 +171,7 @@ export function AppEditor({
   const grace = Number(graceHours);
   const graceOk = Number.isInteger(grace) && grace >= 1 && grace <= 720;
   const idOk = creating ? /^[a-z0-9.-]{3,100}$/.test(appId.trim()) : true;
+  const idInvalid = creating && appId.trim() !== "" && !idOk;
   const saveable = name.trim() !== "" && idOk && graceOk;
 
   const dirty =
@@ -112,6 +191,21 @@ export function AppEditor({
     if (confirm("Unsaved changes — leave this app anyway?")) blocker.proceed();
     else blocker.reset();
   }, [blocker]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const freeRows = lines(freeFeatures);
+  const proKeys = new Set(lines(proFeatures).map(featureKey));
+  const proMissing = freeRows.filter((row) => !proKeys.has(featureKey(row)));
+
+  function addFreeToPro() {
+    if (proMissing.length === 0) return;
+    setProFeatures([...lines(proFeatures), ...proMissing].join("\n"));
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -120,7 +214,7 @@ export function AppEditor({
     const body: AdminAppBody = {
       name: name.trim(),
       description: description.trim() || null,
-      freeFeatures: lines(freeFeatures),
+      freeFeatures: freeRows,
       proFeatures: lines(proFeatures),
       allowedRedirects: lines(redirects),
       status,
@@ -218,119 +312,24 @@ export function AppEditor({
     <>
       {toast}
       <div className={creating ? "max-w-2xl" : "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"}>
-        <form onSubmit={(e) => void save(e)} className="panel rounded-2xl p-6">
-          <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
-            Details
-          </h2>
-          <div className="mt-5 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <form onSubmit={(e) => void save(e)} className="min-w-0 space-y-6">
+          <section className="panel rounded-2xl p-6">
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
               <div className="min-w-0">
-                <label className="label-caps" htmlFor="app-name">Name</label>
-                <input
-                  id="app-name"
-                  className="field mt-2"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  maxLength={200}
-                />
+                <h2 className={H2}>Details</h2>
+                <p className="mt-1 text-[13px] leading-snug text-dim">
+                  Shown on the Apps page and the app page.
+                </p>
               </div>
-              <div className="min-w-0">
-                <label className="label-caps" htmlFor="app-id">App id</label>
-                <input
-                  id="app-id"
-                  className="field mt-2"
-                  value={appId}
-                  onChange={(e) => setAppId(e.target.value)}
-                  readOnly={!creating}
-                  required
-                  maxLength={100}
-                  pattern="[a-z0-9.-]+"
-                  placeholder="ace.audio-leveler"
-                />
-                <span className={HINT}>
-                  {creating
-                    ? "Lowercase letters, digits, dots, and dashes."
-                    : "Fixed — products link to this app by its id."}
+              <div>
+                <span className="label-caps block" id="app-status-label">
+                  Status
                 </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="label-caps" htmlFor="app-desc">Description</label>
-              <textarea
-                id="app-desc"
-                className="field mt-2 h-28"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                maxLength={5000}
-                placeholder="What the app does — Markdown allowed"
-              />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="min-w-0">
-                <label className="label-caps" htmlFor="app-free">Free features</label>
-                <textarea
-                  id="app-free"
-                  className="field mt-2 h-32"
-                  value={freeFeatures}
-                  onChange={(e) => setFreeFeatures(e.target.value)}
-                  placeholder={"Peak normalising | peak_normalization\nbroadcast_presets"}
-                />
-                <span className={HINT}>
-                  One per line. Use “Label | key” to show a readable label in the store; the app
-                  checks the key.
-                </span>
-              </div>
-              <div className="min-w-0">
-                <label className="label-caps" htmlFor="app-pro">Pro features</label>
-                <textarea
-                  id="app-pro"
-                  className="field mt-2 h-32"
-                  value={proFeatures}
-                  onChange={(e) => setProFeatures(e.target.value)}
-                  placeholder={"Auto gain | auto_gain\npro.automation"}
-                />
-                <span className={HINT}>Include the free keys too.</span>
-              </div>
-            </div>
-
-            <div>
-              <label className="label-caps" htmlFor="app-redirects">Allowed redirects</label>
-              <textarea
-                id="app-redirects"
-                className="field mt-2 h-24"
-                value={redirects}
-                onChange={(e) => setRedirects(e.target.value)}
-                placeholder={"one per line\nace-auth://callback"}
-              />
-              <span className={HINT}>
-                Where the browser sends the sign-in code. Exact match; 127.0.0.1 ports are always
-                allowed.
-              </span>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="min-w-0">
-                <label className="label-caps" htmlFor="app-grace">Offline grace (hours)</label>
-                <input
-                  id="app-grace"
-                  className="field mt-2 tnum"
-                  type="number"
-                  min={1}
-                  max={720}
-                  value={graceHours}
-                  onChange={(e) => setGraceHours(e.target.value)}
-                />
-                <span className={HINT}>
-                  How long a license keeps working offline before it must check in again. 1–720,
-                  default 24.
-                </span>
-              </div>
-              <div className="min-w-0">
-                <span className="label-caps">Status</span>
-                <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="App status">
+                <div
+                  className="mt-2 flex flex-wrap gap-2"
+                  role="group"
+                  aria-labelledby="app-status-label"
+                >
                   {(["active", "inactive"] as const).map((s) => (
                     <button
                       key={s}
@@ -344,19 +343,172 @@ export function AppEditor({
                     </button>
                   ))}
                 </div>
+                <span className={`${HINT} max-w-[30ch]`}>
+                  {status === "active"
+                    ? "Shown in Apps. Buyers can sign in."
+                    : "Hidden from Apps. Sign-in is blocked."}
+                </span>
               </div>
             </div>
-          </div>
+
+            <div className="mt-5 space-y-4">
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <div className="min-w-0">
+                  <label className="label-caps" htmlFor="app-name">
+                    Name
+                  </label>
+                  <input
+                    id="app-name"
+                    className="field mt-2"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    maxLength={200}
+                    placeholder="ACE Audio Leveler"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="label-caps" htmlFor="app-id">
+                    App id
+                  </label>
+                  <input
+                    id="app-id"
+                    className="field mt-2"
+                    value={appId}
+                    onChange={(e) => setAppId(e.target.value)}
+                    readOnly={!creating}
+                    required
+                    maxLength={100}
+                    pattern="[a-z0-9.-]+"
+                    placeholder="ace.audio-leveler"
+                  />
+                  <span
+                    className={
+                      idInvalid ? "mt-1 block text-[12.5px] leading-snug text-danger" : HINT
+                    }
+                  >
+                    {creating
+                      ? idInvalid
+                        ? "Use 3 to 100 lowercase letters, digits, dots, or dashes."
+                        : "The app and its products use this id. You can't change it later."
+                      : "Fixed — the app and its products use this id."}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="label-caps" htmlFor="app-desc">
+                  Description
+                </label>
+                <textarea
+                  id="app-desc"
+                  className="field mt-2 h-28"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={5000}
+                  placeholder="What the app does"
+                />
+                <span className={HINT}>Shown on the app page. Markdown is allowed.</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="panel rounded-2xl p-6">
+            <h2 className={H2}>Features</h2>
+            <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-dim">
+              The feature lists on the Free and Pro cards in the store. Write one feature per
+              line. The store shows the text before “|”. The app checks the key after “|”. A key
+              alone also works: peak_normalization shows as “Peak normalization”.
+            </p>
+            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+              <FeatureField
+                id="app-free"
+                label="Free features"
+                value={freeFeatures}
+                onChange={setFreeFeatures}
+                placeholder={"Peak normalising | peak_normalization\nbroadcast_presets"}
+                hint="List what the Free plan includes."
+              />
+              <FeatureField
+                id="app-pro"
+                label="Pro features"
+                value={proFeatures}
+                onChange={setProFeatures}
+                placeholder={"Auto gain | auto_gain\npro.automation"}
+                hint="List every Free feature here too, so Pro buyers keep them."
+                action={
+                  freeRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={addFreeToPro}
+                      disabled={proMissing.length === 0}
+                      className="text-[12px] font-semibold text-ink underline underline-offset-4 hover:text-accent-text disabled:text-dim disabled:no-underline"
+                    >
+                      {proMissing.length === 0 ? "Free features included" : "Copy Free features"}
+                    </button>
+                  )
+                }
+              />
+            </div>
+          </section>
+
+          <section className="panel rounded-2xl p-6">
+            <h2 className={H2}>Desktop sign-in</h2>
+            <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-dim">
+              How the app signs a buyer in through the store. Set this once when you create the
+              app.
+            </p>
+            <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+              <div className="min-w-0">
+                <label className="label-caps" htmlFor="app-redirects">
+                  Allowed redirects
+                </label>
+                <textarea
+                  id="app-redirects"
+                  className="field mt-2 h-24"
+                  value={redirects}
+                  onChange={(e) => setRedirects(e.target.value)}
+                  placeholder={DEFAULT_REDIRECT}
+                />
+                <span className={HINT}>
+                  Where the store sends the buyer after sign-in. The store refuses any other
+                  address, so sign-in codes stay safe. ACE apps use ace-auth://callback — keep
+                  that line unless your app uses a different one. One per line. Local test
+                  callbacks on http://127.0.0.1 always work.
+                </span>
+              </div>
+              <div className="min-w-0">
+                <label className="label-caps" htmlFor="app-grace">
+                  Offline grace (hours)
+                </label>
+                <input
+                  id="app-grace"
+                  className="field mt-2 tnum"
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={graceHours}
+                  onChange={(e) => setGraceHours(e.target.value)}
+                />
+                <span className={HINT}>
+                  How long a licence works without internet before the app must check again.
+                  1–720, default 24.
+                </span>
+                {!graceOk && (
+                  <p className="mt-2 text-[12.5px] text-danger" role="alert">
+                    Use a whole number from 1 to 720.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
 
           {error && (
-            <p className="mt-4 text-[13px] text-danger" role="alert">{error}</p>
-          )}
-          {!graceOk && (
-            <p className="mt-4 text-[13px] text-danger" role="alert">
-              Offline grace must be a whole number of hours, 1–720.
+            <p className="text-[13px] text-danger" role="alert">
+              {error}
             </p>
           )}
-          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-hairline pt-4">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
               className="btn btn-primary"
@@ -372,11 +524,17 @@ export function AppEditor({
         {!creating && app && (
           <aside className="min-w-0 space-y-6">
             <section className="panel rounded-2xl p-6">
-              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
-                License products
-              </h2>
-              <p className="mt-1 text-[13px] text-dim">
-                Free and Pro products linked to this app. Link or change them in the asset editor.
+              <h2 className={H2}>License products</h2>
+              <p className="mt-1 text-[13px] leading-snug text-dim">
+                The Free and Pro cards on the app page come from these products. Link or change
+                them in{" "}
+                <Link
+                  to="/admin/products"
+                  className="text-ink underline underline-offset-4 hover:text-accent-text"
+                >
+                  Assets
+                </Link>
+                .
               </p>
               <div className="mt-4 space-y-2">
                 {(["free", "pro"] as const).map((tier) => {
@@ -407,10 +565,10 @@ export function AppEditor({
             </section>
 
             <section className="panel rounded-2xl p-6">
-              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
-                Cover
-              </h2>
-              <p className="mt-1 text-[13px] text-dim">Art shown on the Apps list and the app page.</p>
+              <h2 className={H2}>Cover</h2>
+              <p className="mt-1 text-[13px] leading-snug text-dim">
+                Shown on the Apps list and the app page. Square images work best.
+              </p>
               <div className="mt-4">
                 {coverUrl ? (
                   <img
@@ -419,7 +577,10 @@ export function AppEditor({
                     className="aspect-square w-full rounded-xl border border-hairline object-cover"
                   />
                 ) : (
-                  <div className="flex aspect-square w-full items-center justify-center rounded-xl border border-hairline" aria-hidden>
+                  <div
+                    className="flex aspect-square w-full items-center justify-center rounded-xl border border-hairline"
+                    aria-hidden
+                  >
                     <svg width="24" height="24" viewBox="0 0 20 20" fill="none" className="text-dim">
                       <rect x="3" y="4" width="14" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
                       <circle cx="7.5" cy="8.5" r="1.4" stroke="currentColor" strokeWidth="1.2" />
@@ -452,16 +613,23 @@ export function AppEditor({
                 </div>
               </div>
               {coverError && (
-                <p className="mt-4 text-[13px] text-danger" role="alert">{coverError}</p>
+                <p className="mt-4 text-[13px] text-danger" role="alert">
+                  {coverError}
+                </p>
               )}
             </section>
 
             <section className="panel rounded-2xl p-6">
-              <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">
-                Tags
-              </h2>
-              <p className="mt-1 text-[13px] text-dim">
-                Filter chips on the Apps page only — never in Assets.
+              <h2 className={H2}>Tags</h2>
+              <p className="mt-1 text-[13px] leading-snug text-dim">
+                Filter chips on the Apps page only — never in Assets. Rename or delete tags in{" "}
+                <Link
+                  to="/admin/tags"
+                  className="text-ink underline underline-offset-4 hover:text-accent-text"
+                >
+                  Tags
+                </Link>
+                .
               </p>
               <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
                 {tags.map((t) => {
@@ -484,10 +652,14 @@ export function AppEditor({
                 )}
               </div>
               {tagError && (
-                <p className="mt-3 text-[13px] text-danger" role="alert">{tagError}</p>
+                <p className="mt-3 text-[13px] text-danger" role="alert">
+                  {tagError}
+                </p>
               )}
               <div className="mt-4 flex gap-2">
-                <label className="sr-only" htmlFor="app-newtag">New tag name</label>
+                <label className="sr-only" htmlFor="app-newtag">
+                  New tag name
+                </label>
                 <input
                   id="app-newtag"
                   className="field min-w-0 flex-1"
