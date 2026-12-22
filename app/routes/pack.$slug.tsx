@@ -1,6 +1,6 @@
 import type { Route } from "./+types/pack.$slug";
 import { Link, redirect, useLoaderData } from "react-router";
-import { FAMILY_LABEL, formatPrice, type Pack } from "../data/products";
+import { formatPrice, type Pack } from "../data/products";
 import { fetchApps, fetchCatalog, productToPack, settings } from "../lib/api";
 import { abs, clamp, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
@@ -39,9 +39,7 @@ export function meta({ matches }: Route.MetaArgs) {
   const match = matches.find((m) => m?.id === "routes/pack.$slug");
   const data = match && "loaderData" in match ? (match.loaderData as ProductRouteData) : undefined;
   const pack = data?.pack;
-  const title = pack
-    ? `${pack.name} — ${pack.family === "audio" ? "audio pack" : "transition pack"} | ACE Stores`
-    : "ACE Stores";
+  const title = pack ? `${pack.name} | ACE Stores` : "ACE Stores";
   // Lead with what it is and what it costs; the blurb alone is often thin.
   const facts = pack ? [pack.formats.join(", "), pack.size].filter(Boolean).join(" · ") : "";
   const description = pack
@@ -49,7 +47,7 @@ export function meta({ matches }: Route.MetaArgs) {
         `${pack.name}: ${pack.blurb}${facts ? ` ${facts}.` : ""} One price, ${formatPrice(pack.price)}.`,
         160,
       )
-    : "Video transition packs and audio assets made by ACE.";
+    : "Asset packs made by ACE.";
   // A stable cover URL, not the presigned thumbnail: the signature dies in
   // 300 s and every crawler reads the page later than that.
   const image = pack ? abs(`/pack/${pack.slug}/cover`) : abs(logoMain);
@@ -72,7 +70,7 @@ export function meta({ matches }: Route.MetaArgs) {
             name: pack.name,
             description: pack.blurb,
             sku: String(pack.productId),
-            category: FAMILY_LABEL[pack.family],
+            category: pack.sub,
             brand: { "@type": "Brand", name: "ACE" },
             image: [abs(`/pack/${pack.slug}/cover`)],
             offers: {
@@ -117,7 +115,7 @@ export default function PackDetail() {
           {pack.name}
         </h1>
         <span className="label-caps">
-          {pack.formats.length > 0 ? `${FAMILY_LABEL[pack.family]} · ${pack.sub}` : pack.sub}
+          {pack.sub}
         </span>
       </div>
 

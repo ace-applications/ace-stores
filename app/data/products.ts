@@ -4,8 +4,6 @@
  * inventory of its own.
  */
 
-export type Family = "video" | "audio";
-
 export interface ContentFact {
   /** short label shown at the callout anchor */
   label: string;
@@ -20,7 +18,6 @@ export interface Pack {
   productId: number;
   slug: string;
   name: string;
-  family: Family;
   sub: string;
   blurb: string;
   formats: string[];
@@ -79,7 +76,6 @@ export function formatDay(iso: string): string {
 
 /** hue anchor for a pack's demo waveform strip (cover-only products) */
 export function packHue(pack: Pack): string {
-  if (pack.family === "video") return "var(--color-accent-soft)";
   switch (pack.sub) {
     case "Lo-fi":
     case "Ambient":
@@ -90,11 +86,6 @@ export function packHue(pack: Pack): string {
       return "var(--color-accent-soft)";
   }
 }
-
-export const FAMILY_LABEL: Record<Family, string> = {
-  video: "Video transitions",
-  audio: "Audio assets",
-};
 
 /** Customers never see a backend enum. One wording per state, stated once. */
 export const ORDER_STATUS_LABEL: Record<string, string> = {

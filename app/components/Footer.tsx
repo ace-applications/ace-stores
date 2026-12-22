@@ -8,8 +8,8 @@ export function Footer() {
         <div className="md:col-span-2">
           <div className="font-display text-xl font-bold tracking-[-0.01em] text-ink">ACE Stores</div>
           <p className="mt-3 max-w-sm text-[13.5px] leading-relaxed text-dim">
-            Video transitions and audio assets for creators — produced in house, sold at one price
-            per pack, unlocked in your library once we confirm your transfer.
+            Asset packs for creators — produced in house, sold at one price per pack, unlocked in
+            your library once we confirm your transfer.
           </p>
           <p className="mt-4 text-[12.5px] text-faint">
             Part of the ACE LLC family — alongside ACE Apps and ACE Magazine.
@@ -27,16 +27,6 @@ export function Footer() {
             <li>
               <Link to="/apps" className="text-dim hover:text-accent-text">
                 Apps
-              </Link>
-            </li>
-            <li>
-              <Link to="/catalog?family=video" className="text-dim hover:text-accent-text">
-                Video transitions
-              </Link>
-            </li>
-            <li>
-              <Link to="/catalog?family=audio" className="text-dim hover:text-accent-text">
-                Audio assets
               </Link>
             </li>
             <li>

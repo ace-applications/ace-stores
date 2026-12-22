@@ -26,9 +26,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 export function meta({}: Route.MetaArgs) {
   return [
     ...pageMeta({
-      title: "Video Transition Packs & Audio Assets | ACE Stores",
+      title: "Asset Packs | ACE Stores",
       description:
-        "Video transition packs and audio assets for editors and producers, made and sold by ACE. One price per pack, instant self-serve download to your library.",
+        "Asset packs for editors and producers, made and sold by ACE. One price per pack, instant self-serve download to your library.",
       image: abs(logoMain),
     }),
     { "script:ld+json": organizationJsonLd() },
@@ -85,33 +85,21 @@ export default function Home() {
   };
 
   // Tiles show real merchandise: a pack that actually ships the files it names.
-  const videoTile = packs.find((p) => p.family === "video" && p.formats.length > 0);
-  const audioTile = packs.find((p) => p.family === "audio" && p.formats.length > 0);
-  const videoCount = packs.filter((p) => p.family === "video").length;
-  const audioCount = packs.filter((p) => p.family === "audio").length;
-  const tiles = [
-    videoTile && { pack: videoTile, title: "Video transitions", count: videoCount, to: "/catalog?family=video" },
-    audioTile && { pack: audioTile, title: "Audio assets", count: audioCount, to: "/catalog?family=audio" },
-  ].filter((t): t is { pack: Pack; title: string; count: number; to: string } => Boolean(t));
-
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6">
       {/* ——— hero: the claim + the featured pack ————————————— */}
       <section className="grid items-center gap-10 pt-14 pb-16 lg:grid-cols-[7fr_5fr] lg:pt-20">
         <div className="rise-in">
-          {/* The H1 names what is sold — the old "Transitions. Sounds." line
-              carried no searchable phrase. Slightly smaller clamp so the
-              longer lines keep the display block's fit on one viewport. */}
+          {/* The H1 names what is sold without pinning the store to one family:
+              categories come from the shop's own tags. */}
           <h1 className="font-display text-[clamp(1.9rem,4.6vw,4.1rem)] leading-[1.02] font-extrabold tracking-[-0.03em] text-ink uppercase">
-            Video transition packs.
-            <br />
-            Audio assets.
+            Asset packs.
             <br />
             <span className="text-accent-text">Made by ACE.</span>
           </h1>
           <p className="mt-6 max-w-[52ch] text-[15px] leading-relaxed text-dim">
-            Video transition packs and audio assets for creators — produced in house, sold at one
-            price, and downloadable the moment we confirm your transfer.
+            Asset packs for creators — produced in house, sold at one price, and downloadable the
+            moment we confirm your transfer.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/catalog" className="btn btn-primary">
@@ -197,37 +185,6 @@ export default function Home() {
           </div>
         </div>
         )}
-      </section>
-
-      {/* ——— category tiles ———————————————————————————————— */}
-      <section className="pb-16">
-        <div className="grid gap-4 md:grid-cols-2">
-          {tiles.map((tile) => (
-            <Link
-              key={tile.title}
-              to={tile.to}
-              className="panel card-lift group relative block h-60 overflow-hidden rounded-2xl md:h-72"
-            >
-              <CoverArt
-                pack={tile.pack}
-                showTitle={false}
-                className="absolute inset-0 h-full w-full object-cover opacity-45 transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-ground via-ground/40 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-6">
-                <div className="label-caps !text-dim">
-                  {tile.count} {tile.count === 1 ? "pack" : "packs"} · one license
-                </div>
-                <div className="mt-1 font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-                  {tile.title}
-                </div>
-                <span className="mt-2 inline-block font-chrome text-[12.5px] font-bold tracking-[0.08em] text-accent-text uppercase">
-                  discover
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
       </section>
 
       {/* ——— the assets —————————————————————————————————— */}

@@ -1,7 +1,7 @@
 import type { Route } from "./+types/catalog";
 import { useLoaderData, useRevalidator, useSearchParams } from "react-router";
-import { FAMILY_LABEL, type Family, type Pack } from "../data/products";
-import { fetchCatalogFacets, fetchCatalogPage, settings } from "../lib/api";
+import { type Pack } from "../data/products";
+import { fetchCatalogFacets, fetchCatalogPage, fetchTags, settings } from "../lib/api";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { PackCard } from "../components/PackCard";
@@ -11,14 +11,12 @@ const PAGE = 12;
 type Sort = "new" | "price-asc" | "price-desc";
 const SORTS: Sort[] = ["new", "price-asc", "price-desc"];
 
-const EMPTY_FACETS = { total: 0, families: [], formats: [], tags: [] };
+const EMPTY_FACETS = { total: 0, formats: [], tags: [] };
 
 /** Filters, sort and page live in the URL, because the service does the
  *  filtering now — a client-side filter over one page would search a page. */
 export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
-  const familyParam = params.get("family");
-  const family = familyParam === "video" || familyParam === "audio" ? familyParam : undefined;
   const tagParam = params.get("tag");
   const tag = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : undefined;
   const formatParam = params.get("format");
@@ -28,25 +26,28 @@ export async function loader({ request }: Route.LoaderArgs) {
   const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
 
   try {
-    const [catalog, facets, s] = await Promise.all([
-      fetchCatalogPage({ family, tag, format, sort, limit: PAGE, offset: page * PAGE }),
+    const [catalog, facets, allTags, s] = await Promise.all([
+      fetchCatalogPage({ tag, format, sort, limit: PAGE, offset: page * PAGE }),
       fetchCatalogFacets(),
+      fetchTags(),
       settings(request).catch(() => ({}) as { storefront_tags?: string }),
     ]);
     const chosenTagIds = (s.storefront_tags ?? "")
       .split(",")
       .map(Number)
       .filter((n) => Number.isInteger(n) && n > 0);
-    const tagFilters = chosenTagIds.length
-      ? (facets.tags ?? []).filter((t) => chosenTagIds.includes(t.id))
-      : [];
+    // Settings is the source of truth for which chips show: a chosen tag with
+    // no live products still gets its chip (count 0) instead of vanishing.
+    const tagFilters = chosenTagIds.flatMap((id) => {
+      const t = allTags.find((x) => x.id === id);
+      return t ? [{ id, name: t.name, count: facets.tags.find((x) => x.id === id)?.count ?? 0 }] : [];
+    });
     return {
       packs: catalog.rows,
       total: catalog.total,
       facets,
       tagFilters,
       page,
-      family: family ?? null,
       tag: tag ?? null,
       format: format ?? null,
       sort,
@@ -59,7 +60,6 @@ export async function loader({ request }: Route.LoaderArgs) {
       facets: EMPTY_FACETS,
       tagFilters: [] as { id: number; name: string; count: number }[],
       page,
-      family: family ?? null,
       tag: tag ?? null,
       format: format ?? null,
       sort,
@@ -73,9 +73,9 @@ export function meta({ matches }: Route.MetaArgs) {
   const data = match && "loaderData" in match ? (match.loaderData as { packs: Pack[] }) : undefined;
 
   const metas: Route.MetaDescriptors = pageMeta({
-    title: "Shop Video Transition Packs & Audio Assets | ACE Stores",
+    title: "Shop Asset Packs | ACE Stores",
     description:
-      "Shop every ACE video transition pack and audio asset — one price each. Filter by family and format, and see exact file lists before you buy.",
+      "Shop every ACE asset pack — one price each. Filter by tag and format, and see exact file lists before you buy.",
     image: abs(logoMain),
   });
 
@@ -114,13 +114,10 @@ export function meta({ matches }: Route.MetaArgs) {
   return metas;
 }
 
-type FamilyFilter = "all" | Family;
-
 export default function Catalog() {
-  const { packs, total, facets, tagFilters, page, family, tag, format, sort, error } = useLoaderData<typeof loader>();
+  const { packs, total, facets, tagFilters, page, tag, format, sort, error } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
-  const familyFilter: FamilyFilter = family ?? "all";
 
   /** one place to write the URL: any filter change returns to page 1 */
   const setParam = (key: string, value: string | null) => {
@@ -131,9 +128,6 @@ export default function Catalog() {
     setSearchParams(next, { replace: true });
   };
 
-  const familyCount = (f: FamilyFilter) =>
-    f === "all" ? facets.total : (facets.families.find((x) => x.value === f)?.count ?? 0);
-
   const first = total === 0 ? 0 : page * PAGE + 1;
   const last = page * PAGE + packs.length;
 
@@ -141,13 +135,7 @@ export default function Catalog() {
     <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="font-display text-4xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-          {/* The H1 names the goods for the query a buyer types, not the page
-              label — "The catalog" matched nothing on its own. */}
-          {familyFilter === "all"
-            ? "Video transitions & audio assets"
-            : familyFilter === "video"
-              ? "Video transition packs"
-              : "Audio asset packs"}
+          All assets
         </h1>
         <span className="label-caps tnum">
           {total} pack{total === 1 ? "" : "s"}
@@ -155,24 +143,6 @@ export default function Catalog() {
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-hairline bg-panel px-5 py-4">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Family">
-          {(["all", "video", "audio"] as FamilyFilter[]).map((f) => (
-            <button
-              key={f}
-              type="button"
-              className="chip"
-              data-on={familyFilter === f}
-              aria-pressed={familyFilter === f}
-              onClick={() => setParam("family", f === "all" ? null : f)}
-            >
-              {f === "all" ? "all" : FAMILY_LABEL[f]}{" "}
-              {/* the count inherits the chip's ink when it is active — grey on
-                  violet was 1.5:1 */}
-              <span className={familyFilter === f ? "tnum" : "tnum text-dim"}>{familyCount(f)}</span>
-            </button>
-          ))}
-        </div>
-
         {tagFilters.length > 0 && (
           <div
             className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
@@ -269,9 +239,7 @@ export default function Catalog() {
                   ? "No packs carry that tag yet — try clearing the tag."
                   : format
                   ? `No packs ship in ${format} yet — try clearing the format.`
-                  : familyFilter === "all"
-                    ? "No packs in the assets yet."
-                    : `No ${FAMILY_LABEL[familyFilter].toLowerCase()} yet — try all families.`}
+                  : "No packs in the assets yet."}
           </p>
           {error ? (
             <button

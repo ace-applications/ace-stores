@@ -14,7 +14,7 @@ export function downloadReceipt(pack: Pack, order: OrderShape, email: string) {
     `licensee    ${email}`,
     "",
     `pack        ${pack.name}`,
-    `family      ${pack.family} / ${pack.sub}`,
+    `tags        ${pack.tags?.map((t) => t.name).join(", ") || pack.sub}`,
     `formats     ${pack.formats.join(", ")}`,
     `size        ${pack.size}`,
     `price       ${formatPrice(pack.price)} — one-time, royalty-free license`,

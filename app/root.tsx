@@ -84,9 +84,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 export function meta({}: Route.MetaArgs) {
   return pageMeta({
-    title: "ACE Stores — video transition packs & audio assets",
+    title: "ACE Stores — asset packs for creators",
     description:
-      "Video transition packs and audio assets for editors and producers, made and sold by ACE. One price per pack, instant self-serve download to your library.",
+      "Asset packs for editors and producers, made and sold by ACE. One price per pack, instant self-serve download to your library.",
     image: abs(logoMain),
   });
 }
@@ -101,7 +101,7 @@ export function organizationJsonLd() {
     parentOrganization: { "@type": "Organization", name: "ACE LLC" },
     logo: abs(logoMain),
     description:
-      "ACE LLC's own video transition packs and audio assets, sold direct to editors and producers.",
+      "ACE LLC's own asset packs, sold direct to editors and producers.",
   };
 }
 

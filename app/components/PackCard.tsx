@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
-import { FAMILY_LABEL, formatPrice, type Pack } from "../data/products";
+import { formatPrice, type Pack } from "../data/products";
 import { useStore } from "../lib/store";
 import { CoverArt } from "./CoverArt";
 
@@ -84,11 +84,7 @@ export function PackCard({ pack, delay = 0 }: { pack: Pack; delay?: number }) {
       </Link>
 
       <div className="p-4">
-        {/* family is tag-derived: a product with no deliverable files must not
-            be advertised as a transition pack or a sound pack */}
-        <div className="label-caps">
-          {pack.formats.length > 0 ? `${FAMILY_LABEL[pack.family]} · ${pack.sub}` : pack.sub}
-        </div>
+        <div className="label-caps">{pack.sub}</div>
         <Link
           to={`/pack/${pack.slug}`}
           className="mt-1.5 block font-display text-lg font-bold tracking-[-0.01em] text-ink hover:text-accent-text"

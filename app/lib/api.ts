@@ -241,9 +241,8 @@ function formatSize(bytes: number): string {
 
 export function productToPack(p: ProductShape, taken: Set<string>): Pack {
   const tagNames = p.tags.map((t) => t.name);
-  const family = tagNames.some((n) => n.toLowerCase() === "audio") ? "audio" : "video";
-  // Prefer a descriptive tag, but drop one that just restates the family or the
-  // title — "Video transitions · Transitions" says nothing twice over.
+  // Prefer a descriptive tag, but drop one that just restates the title —
+  // "Transitions · Transitions" says nothing twice over.
   const titleWords = new Set(p.title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
   const sub =
     tagNames.find(
@@ -269,7 +268,6 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
     productId: p.id,
     slug,
     name: p.title,
-    family,
     sub,
     blurb: p.description ?? p.title,
     formats,
@@ -320,7 +318,6 @@ export function fetchCatalog(): Promise<Pack[]> {
 }
 
 export interface CatalogQuery {
-  family?: "video" | "audio";
   tag?: number;
   format?: string;
   sort?: "new" | "price-asc" | "price-desc";
@@ -331,7 +328,6 @@ export interface CatalogQuery {
 /** One page of the catalog, filtered and sorted by the service. */
 export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
   const params = new URLSearchParams();
-  if (q.family) params.set("family", q.family);
   if (q.tag) params.set("tag", String(q.tag));
   if (q.format) params.set("format", q.format);
   if (q.sort && q.sort !== "new") params.set("sort", q.sort);
@@ -344,7 +340,6 @@ export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
 
 export interface CatalogFacets {
   total: number;
-  families: { value: "video" | "audio"; count: number }[];
   formats: { value: string; count: number }[];
   tags: { id: number; name: string; count: number }[];
 }

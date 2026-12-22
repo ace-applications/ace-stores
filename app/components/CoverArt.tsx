@@ -3,8 +3,8 @@ import type { Pack } from "../data/products";
 /**
  * Authored cover art, generated per pack — synthetic placeholders for real
  * label artwork (disclosed in the footer). Deterministic duotone
- * compositions in the pack's cover hue: cut-frame motifs for video packs,
- * waveform motifs for audio packs.
+ * compositions in the pack's cover hue: a waveform when the pack ships audio
+ * formats, a cut-frame motif otherwise.
  */
 
 const HUES = [
@@ -48,6 +48,8 @@ export function barsFor(pack: Pack, n: number): number[] {
   return out;
 }
 
+const AUDIO_FORMATS = new Set(["MP3", "WAV", "FLAC", "OGG", "AIFF", "AAC", "M4A"]);
+
 export function CoverArt({
   pack,
   className = "",
@@ -58,7 +60,7 @@ export function CoverArt({
   showTitle?: boolean;
 }) {
   const hue = hueFor(pack);
-  const isVideo = pack.family === "video";
+  const isAudio = pack.formats.some((f) => AUDIO_FORMATS.has(f));
   const gid = `g-${pack.id}`;
   const title = coverTitle(pack.name);
 
@@ -88,7 +90,7 @@ export function CoverArt({
       {pack.imageUrl ? (
         // real product thumbnail; expired presigned URLs fall back to the gradient above
         <image href={pack.imageUrl} width="400" height="400" preserveAspectRatio="xMidYMid slice" />
-      ) : isVideo ? (
+      ) : !isAudio ? (
         <>
           {/* cut-frame motif: two offset frames with a whip seam */}
           <g opacity="0.32">
@@ -134,21 +136,6 @@ export function CoverArt({
                 {line}
               </tspan>
             ))}
-          </text>
-          <text
-            x="32"
-            y="96"
-            fill="#ffffff"
-            fontFamily="Inter Tight, Inter, sans-serif"
-            fontWeight="600"
-            fontSize="13"
-            letterSpacing="2.4"
-          >
-            {pack.formats.length > 0
-              ? pack.family === "video"
-                ? "TRANSITIONS"
-                : "SOUND PACK"
-              : "ACE STORES"}
           </text>
           <rect x="32" y="352" width="44" height="4" fill="#ffffff" opacity="0.55" />
         </>
