@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useRevalidator } from "react-router";
 import {
   adminCreateApp,
+  adminCreateProduct,
   adminCreateTag,
+  adminDeleteProduct,
   adminPresign,
   adminSetAppTags,
   adminUpdateApp,
+  adminUpdateProduct,
   type AdminApp,
   type AdminAppBody,
+  type AdminAppProduct,
   type AdminTag,
 } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
@@ -99,7 +103,7 @@ function FeatureField({
 }
 
 /** Editor for one desktop app — create mode (`app = null`) or edit mode.
- *  License products point at this app by `appId` (set in the asset editor). */
+ *  License products for this app are created, edited, and deleted here. */
 export function AppEditor({
   app,
   tags,
@@ -134,6 +138,16 @@ export function AppEditor({
   const [tagIds, setTagIds] = useState<number[]>(() => app?.tags.map((t) => t.id) ?? []);
   const [newTag, setNewTag] = useState("");
 
+  // license product editor (free/pro) managed on this page
+  const [licenseTier, setLicenseTier] = useState<"free" | "pro" | null>(null);
+  const [licenseTitle, setLicenseTitle] = useState("");
+  const [licensePrice, setLicensePrice] = useState("");
+  const [licensePublished, setLicensePublished] = useState(false);
+  const [licenseSaving, setLicenseSaving] = useState(false);
+  const [licenseCreating, setLicenseCreating] = useState<"free" | "pro" | null>(null);
+  const [licenseDeleting, setLicenseDeleting] = useState<number | null>(null);
+  const [licenseError, setLicenseError] = useState<string | null>(null);
+
   const coverInput = useRef<HTMLInputElement>(null);
   const coverKey = app?.thumbnailKey ?? null;
   const coverUrl = app?.thumbnailUrl ?? null;
@@ -148,6 +162,8 @@ export function AppEditor({
       setRedirects(app.allowedRedirects.join("\n"));
       setGraceHours(String(app.offlineGraceHours));
       setStatus(app.status);
+      setLicenseTier(null);
+      setLicenseError(null);
     } else {
       setAppId("");
       setName("");
@@ -157,6 +173,8 @@ export function AppEditor({
       setRedirects(DEFAULT_REDIRECT);
       setGraceHours("24");
       setStatus("active");
+      setLicenseTier(null);
+      setLicenseError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when switching rows
   }, [app?.id]);
@@ -205,6 +223,89 @@ export function AppEditor({
   function addFreeToPro() {
     if (proMissing.length === 0) return;
     setProFeatures([...lines(proFeatures), ...proMissing].join("\n"));
+  }
+
+  const productFor = (tier: "free" | "pro"): AdminAppProduct | undefined =>
+    app?.products.find((p) => p.grantsTier === tier);
+
+  const licensePriceOk =
+    licensePrice.trim() !== "" &&
+    Number.isFinite(Number(licensePrice)) &&
+    Number(licensePrice) >= 0 &&
+    Number(licensePrice) <= 1e6;
+
+  function openLicense(tier: "free" | "pro") {
+    const p = productFor(tier);
+    setLicenseTier(tier);
+    setLicenseError(null);
+    setLicenseTitle(p?.title ?? (app ? `${app.name} ${tier === "pro" ? "Pro" : "Free"}` : ""));
+    setLicensePrice(String(p?.price ?? 0));
+    setLicensePublished(p?.published ?? true);
+  }
+
+  function closeLicense() {
+    if (licenseSaving) return;
+    setLicenseTier(null);
+    setLicenseError(null);
+  }
+
+  async function createLicense(tier: "free" | "pro") {
+    if (!app) return;
+    setLicenseError(null);
+    setLicenseCreating(tier);
+    try {
+      await adminCreateProduct({
+        title: `${app.name} ${tier === "pro" ? "Pro" : "Free"}`,
+        price: 0,
+        published: false,
+        appId: app.appId,
+        grantsTier: tier,
+      });
+      show(`${tier === "pro" ? "Pro" : "Free"} license created`);
+      revalidator.revalidate();
+    } catch (err) {
+      setLicenseError(friendlyError(err, "Couldn't create the license product."));
+    } finally {
+      setLicenseCreating(null);
+    }
+  }
+
+  async function saveLicense() {
+    if (!app || !licenseTier) return;
+    const p = productFor(licenseTier);
+    if (!p) return;
+    setLicenseError(null);
+    setLicenseSaving(true);
+    try {
+      await adminUpdateProduct(p.id, {
+        title: licenseTitle.trim(),
+        price: Math.trunc(Number(licensePrice) || 0),
+        published: licensePublished,
+      });
+      show("License saved");
+      setLicenseTier(null);
+      revalidator.revalidate();
+    } catch (err) {
+      setLicenseError(friendlyError(err, "That didn't save. Try again."));
+    } finally {
+      setLicenseSaving(false);
+    }
+  }
+
+  async function deleteLicense(p: AdminAppProduct) {
+    if (!confirm("Delete this license product? Orders that already bought it will block the delete.")) return;
+    setLicenseError(null);
+    setLicenseDeleting(p.id);
+    try {
+      await adminDeleteProduct(p.id);
+      if (licenseTier === p.grantsTier) setLicenseTier(null);
+      show("License deleted");
+      revalidator.revalidate();
+    } catch (err) {
+      setLicenseError(friendlyError(err, "Couldn't delete the license product."));
+    } finally {
+      setLicenseDeleting(null);
+    }
   }
 
   async function save(e: React.FormEvent) {
@@ -526,37 +627,151 @@ export function AppEditor({
             <section className="panel rounded-2xl p-6">
               <h2 className={H2}>License products</h2>
               <p className="mt-1 text-[13px] leading-snug text-dim">
-                The Free and Pro cards on the app page come from these products. Link or change
-                them in{" "}
-                <Link
-                  to="/admin/products"
-                  className="text-ink underline underline-offset-4 hover:text-accent-text"
-                >
-                  Assets
-                </Link>
-                .
+                The Free and Pro cards on the app page come from these products. Add, edit, or
+                delete them here. Other asset details (files, preview, cover) live in the full
+                editor.
               </p>
-              <div className="mt-4 space-y-2">
+              {licenseError && (
+                <p className="mt-3 text-[13px] text-danger" role="alert">
+                  {licenseError}
+                </p>
+              )}
+              <div className="mt-4 space-y-4">
                 {(["free", "pro"] as const).map((tier) => {
-                  const product = app.products.find((p) => p.grantsTier === tier);
+                  const product = productFor(tier);
+                  const editing = licenseTier === tier && product;
                   return (
                     <div
                       key={tier}
-                      className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 first:border-t-0 first:pt-0"
+                      className="border-t border-hairline pt-3 first:border-t-0 first:pt-0"
                     >
-                      <span className="label-caps">{tier}</span>
-                      {product ? (
-                        <Link
-                          to={`/admin/products/${product.id}`}
-                          className="min-w-0 truncate text-[13.5px] text-ink underline-offset-4 hover:text-accent-text hover:underline"
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="label-caps">{tier}</span>
+                        {!product && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={licenseCreating === tier}
+                            data-busy={licenseCreating === tier || undefined}
+                            onClick={() => void createLicense(tier)}
+                          >
+                            {licenseCreating === tier ? "Creating…" : `Add ${tier} license`}
+                          </button>
+                        )}
+                      </div>
+                      {product && !editing && (
+                        <div className="mt-2 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
+                            <span className="min-w-0 truncate">{product.title}</span>
+                            {!product.published && <span className="chip">draft</span>}
+                            <span className="tnum text-dim">{product.price} EGP</span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={() => openLicense(tier)}
+                            >
+                              Edit
+                            </button>
+                            <Link
+                              to={`/admin/products/${product.id}`}
+                              className="btn btn-ghost"
+                            >
+                              Full editor
+                            </Link>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              disabled={licenseDeleting === product.id}
+                              data-busy={licenseDeleting === product.id || undefined}
+                              onClick={() => void deleteLicense(product)}
+                            >
+                              {licenseDeleting === product.id ? "Deleting…" : "Delete"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {product && editing && (
+                        <form
+                          className="mt-3 space-y-3"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void saveLicense();
+                          }}
                         >
-                          {product.title}
-                          {!product.published ? " (draft)" : ""}
-                        </Link>
-                      ) : (
-                        <span className="text-[13px] text-dim">
-                          Not linked yet — set it in Assets
-                        </span>
+                          <div>
+                            <label className="label-caps" htmlFor={`lic-title-${tier}`}>
+                              Title
+                            </label>
+                            <input
+                              id={`lic-title-${tier}`}
+                              className="field mt-2"
+                              value={licenseTitle}
+                              onChange={(e) => setLicenseTitle(e.target.value)}
+                              required
+                              maxLength={200}
+                            />
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="label-caps" htmlFor={`lic-price-${tier}`}>
+                                Price (EGP)
+                              </label>
+                              <input
+                                id={`lic-price-${tier}`}
+                                className="field mt-2 tnum"
+                                type="number"
+                                min={0}
+                                max={1e6}
+                                value={licensePrice}
+                                onChange={(e) => setLicensePrice(e.target.value)}
+                                required
+                              />
+                            </div>
+                            <div>
+                              <span className="label-caps">Status</span>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  className="chip"
+                                  data-on={licensePublished}
+                                  aria-pressed={licensePublished}
+                                  onClick={() => setLicensePublished(true)}
+                                >
+                                  Published
+                                </button>
+                                <button
+                                  type="button"
+                                  className="chip"
+                                  data-on={!licensePublished}
+                                  aria-pressed={!licensePublished}
+                                  onClick={() => setLicensePublished(false)}
+                                >
+                                  Draft
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="submit"
+                              className="btn btn-primary"
+                              disabled={licenseSaving || !licenseTitle.trim() || !licensePriceOk}
+                              data-busy={licenseSaving || undefined}
+                            >
+                              {licenseSaving ? "Saving…" : "Save license"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              disabled={licenseSaving}
+                              onClick={closeLicense}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
                       )}
                     </div>
                   );
