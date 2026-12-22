@@ -73,14 +73,19 @@ export default function Authorize() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
+  const returnTo = `/authorize?${searchParams.toString()}`;
 
   const sendCode = (redirectUri: string, code: string, state: string, nonce?: string | null) => {
-    const hash = new URLSearchParams({ code, state });
-    if (nonce) hash.set("nonce", nonce);
-    const target = `${redirectUri}#${hash.toString()}`;
-    setRedirectHref(target);
+    // The SDK's loopback listener reads query parameters from the request line;
+    // a fragment never reaches it. Native-app redirects are query-based too.
+    const target = new URL(redirectUri);
+    target.searchParams.set("code", code);
+    target.searchParams.set("state", state);
+    if (nonce) target.searchParams.set("nonce", nonce);
+    const href = target.toString();
+    setRedirectHref(href);
     setStage("redirect");
-    window.location.replace(target);
+    window.location.replace(href);
   };
 
   useEffect(() => {
@@ -207,6 +212,20 @@ export default function Authorize() {
             >
               {busy ? "signing in…" : "sign in and continue"}
             </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+              <Link
+                to={`/sign-in?mode=up&next=${encodeURIComponent(returnTo)}`}
+                className="label-caps text-accent-text hover:text-ink"
+              >
+                create an account
+              </Link>
+              <Link
+                to={`/forgot-password?next=${encodeURIComponent(returnTo)}`}
+                className="label-caps text-accent-text hover:text-ink"
+              >
+                forgot password?
+              </Link>
+            </div>
           </form>
         )}
 

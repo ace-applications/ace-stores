@@ -361,6 +361,44 @@ export function fetchCatalogFacets(): Promise<CatalogFacets> {
   return api<CatalogFacets>("/products/facets");
 }
 
+/* ——— account views of desktop devices and licenses ————————— */
+
+export interface AccountDevice {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  osVersion: string | null;
+  status: "active" | "deactivated" | "revoked";
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface AccountLicense {
+  id: string;
+  appId: string;
+  productName: string | null;
+  plan: "free" | "pro";
+  status: "active" | "revoked";
+  startsAt: string;
+  expiresAt: string | null;
+  features: string[];
+  maxDevices: number;
+  offlineGraceHours: number;
+}
+
+export function accountDevices(): Promise<{ devices: AccountDevice[] }> {
+  return api<{ devices: AccountDevice[] }>("/account/devices");
+}
+
+export function accountDeactivateDevice(id: string): Promise<{ ok: boolean }> {
+  return api<{ ok: boolean }>(`/account/devices/${encodeURIComponent(id)}/deactivate`, { method: "POST" });
+}
+
+export function accountLicenses(): Promise<{ licenses: AccountLicense[] }> {
+  return api<{ licenses: AccountLicense[] }>("/account/licenses");
+}
+
 /* ——— desktop app authorization (/v1/auth) ————————————————— */
 
 export interface DesktopAuthorizeQuery {

@@ -1,7 +1,18 @@
 import type { Route } from "./+types/account";
 import { Link, useNavigate } from "react-router";
 import { useEffect, useState } from "react";
-import { authClient, api, settings, type AppSettings } from "../lib/api";
+import {
+  accountDeactivateDevice,
+  accountDevices,
+  accountLicenses,
+  api,
+  authClient,
+  settings,
+  type AccountDevice,
+  type AccountLicense,
+  type AppSettings,
+} from "../lib/api";
+import { formatDate } from "../data/products";
 import { friendlyError } from "../lib/errors";
 import { useStore } from "../lib/store";
 import { Shell } from "../components/Shell";
@@ -174,6 +185,87 @@ function SecuritySection({ sessions, currentToken, onAct, busy }: {
   );
 }
 
+function DevicesSection({
+  devices,
+  onAct,
+  busy,
+}: {
+  devices: AccountDevice[] | null;
+  onAct: (label: string, run: () => Promise<unknown>) => Promise<boolean>;
+  busy: string | null;
+}) {
+  return (
+    <section aria-labelledby="ac-devices" className="mt-6 panel rounded-2xl p-6">
+      <h2 id="ac-devices" className="label-caps">devices</h2>
+      <p className="mt-3 max-w-[52ch] text-[13.5px] leading-relaxed text-dim">
+        Machines signed in to an ACE desktop app. Deactivating frees a device slot for that app.
+      </p>
+      {devices === null ? (
+        <p className="mt-4 text-[13px] text-dim" role="status">Loading devices…</p>
+      ) : devices.length === 0 ? (
+        <p className="mt-4 text-[13.5px] text-dim">No desktop devices yet.</p>
+      ) : (
+        <ul className="mt-4 space-y-3" aria-label="Registered devices">
+          {devices.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-3 last:border-0 last:pb-0">
+              <div className="min-w-0">
+                <p className="truncate text-[14px] text-ink">{d.deviceName}</p>
+                <p className="mt-0.5 text-[12.5px] text-dim">
+                  {d.platform}{d.osVersion ? ` · ${d.osVersion}` : ""} · last seen {formatDate(d.lastSeenAt)}
+                </p>
+                <p className="mt-0.5 font-chrome text-[11.5px] tracking-[0.06em] text-faint uppercase">
+                  {d.status}
+                </p>
+              </div>
+              {d.status === "active" && (
+                <button
+                  type="button"
+                  className="btn btn-ghost shrink-0"
+                  disabled={busy !== null}
+                  data-busy={busy === `device-${d.id}` || undefined}
+                  onClick={() => void onAct(`device-${d.id}`, () => accountDeactivateDevice(d.id))}
+                >
+                  deactivate
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LicensesSection({ licenses }: { licenses: AccountLicense[] | null }) {
+  return (
+    <section aria-labelledby="ac-licenses" className="mt-6 panel rounded-2xl p-6">
+      <h2 id="ac-licenses" className="label-caps">app licenses</h2>
+      <p className="mt-3 max-w-[52ch] text-[13.5px] leading-relaxed text-dim">
+        Free and Pro unlocks for ACE desktop apps. Buy or upgrade them from an app page.
+      </p>
+      {licenses === null ? (
+        <p className="mt-4 text-[13px] text-dim" role="status">Loading licenses…</p>
+      ) : licenses.length === 0 ? (
+        <p className="mt-4 text-[13.5px] text-dim">No app licenses yet.</p>
+      ) : (
+        <ul className="mt-4 space-y-3" aria-label="App licenses">
+          {licenses.map((l) => (
+            <li key={l.id} className="border-b border-hairline pb-3 last:border-0 last:pb-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-[14px] text-ink">{l.productName ?? l.appId}</p>
+                <span className="chip" data-on={l.plan === "pro"}>{l.plan}</span>
+              </div>
+              <p className="mt-0.5 text-[12.5px] text-dim">
+                {l.status} · {l.maxDevices} device{l.maxDevices === 1 ? "" : "s"} · {l.features.length} feature{l.features.length === 1 ? "" : "s"}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function DataSection({ user, store, supportEmail, hasPolicies, onAct, busy, onDelete }: {
   user: { id: string; name: string; email: string };
   store: { orders: { id: number; status: string; totalPrice: number; createdAt: string; items: unknown[] }[]; refreshOrders: () => Promise<unknown> };
@@ -256,21 +348,54 @@ export default function Account() {
   const store = useStore();
   const [config, setConfig] = useState<AppSettings | null>(null);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
+  const [devices, setDevices] = useState<AccountDevice[] | null>(null);
+  const [licenses, setLicenses] = useState<AccountLicense[] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { ask, dialog } = useConfirm();
 
-  useEffect(() => {
-    if (!user) return;
-    void settings().then(setConfig).catch(() => setConfig({}));
-    void authClient.listSessions().then((r) => setSessions(r.data ?? null));
-  }, [user]);
-
-  async function refreshSessions() {
-    const r = await authClient.listSessions();
-    setSessions(r.data ?? []);
+  async function loadAccount() {
+    const [sessionRes, deviceRes, licenseRes] = await Promise.all([
+      authClient.listSessions(),
+      accountDevices(),
+      accountLicenses(),
+    ]);
+    return {
+      sessions: sessionRes.data ?? [],
+      devices: deviceRes.devices,
+      licenses: licenseRes.licenses,
+    };
   }
 
-  const { busy, error, act } = useAct(refreshSessions);
+  function applyAccount(data: Awaited<ReturnType<typeof loadAccount>>) {
+    setSessions(data.sessions);
+    setDevices(data.devices);
+    setLicenses(data.licenses);
+  }
+
+  async function refreshAccount() {
+    applyAccount(await loadAccount());
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    void settings()
+      .then((s) => { if (alive) setConfig(s); })
+      .catch(() => { if (alive) setConfig({}); });
+    void loadAccount()
+      .then((data) => {
+        if (!alive) return;
+        setSessions(data.sessions);
+        setDevices(data.devices);
+        setLicenses(data.licenses);
+      })
+      .catch(() => {
+        // leave the sections in their loading state: the error line below reports it
+      });
+    return () => { alive = false; };
+  }, [user]);
+
+  const { busy, error, act } = useAct(refreshAccount);
 
   async function deleteAccount() {
     setDeleteError(null);
@@ -335,6 +460,8 @@ export default function Account() {
           onAct={(label, run) => act(label, run)}
           busy={busy}
         />
+        <DevicesSection devices={devices} onAct={(label, run) => act(label, run)} busy={busy} />
+        <LicensesSection licenses={licenses} />
         <DataSection
           user={user}
           store={store}

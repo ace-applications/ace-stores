@@ -1,6 +1,6 @@
 import type { Route } from "./+types/forgot-password";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { authClient } from "../lib/api";
 import { friendlyError } from "../lib/errors";
 
@@ -9,6 +9,10 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function ForgotPassword() {
+  const [searchParams] = useSearchParams();
+  const next = searchParams.get("next") ?? "";
+  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "";
+  const resetHref = `/reset-password${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}`;
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +25,7 @@ export default function ForgotPassword() {
     try {
       const res = await authClient.requestPasswordReset({
         email,
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: `${window.location.origin}${resetHref}`,
       });
       if (res.error) {
         setError(friendlyError(res.error, "That didn't send. Try again."));
@@ -48,8 +52,8 @@ export default function ForgotPassword() {
               If that address has an account, the reset link is on its way. It works once and
               expires in an hour. <br /> Check you spam folder.
             </p>
-            <Link to="/sign-in" className="btn btn-ghost mt-6">
-              back to sign in
+            <Link to={safeNext || "/sign-in"} className="btn btn-ghost mt-6">
+              back
             </Link>
           </>
         ) : (

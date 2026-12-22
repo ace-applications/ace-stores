@@ -16,7 +16,10 @@ export const DESK_NAV = [
   { to: "/admin/orders", label: "Orders" },
   { to: "/admin/products", label: "Assets" },
   { to: "/admin/apps", label: "Apps" },
+  { to: "/admin/licenses", label: "Licenses" },
+  { to: "/admin/users", label: "Users" },
   { to: "/admin/tags", label: "Tags" },
+  { to: "/admin/audit", label: "Audit" },
   { to: "/admin/settings", label: "Settings" },
 ] as const;
 
@@ -52,7 +55,7 @@ export function Nav() {
       <div className="bg-accent px-4 py-2 text-center">
         <p className="font-chrome text-[12px] leading-snug font-bold tracking-[0.08em] break-words text-ground uppercase">
           {desk
-            ? "Staff desk · orders, assets, apps, settings"
+            ? "Staff desk · orders, assets, apps, licensing, users"
             : announcement?.trim() || BUYER_STRIP}
         </p>
       </div>

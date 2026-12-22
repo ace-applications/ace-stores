@@ -13,6 +13,8 @@ export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
   const linkError = searchParams.get("error");
+  const rawNext = searchParams.get("next") ?? "";
+  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/sign-in";
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export default function ResetPassword() {
         setError(friendlyError(res.error, "That link didn't work. Ask for a fresh one."));
         return;
       }
-      navigate("/sign-in", { replace: true });
+      navigate(next, { replace: true });
     } catch (err) {
       setError(friendlyError(err, "That link didn't work. Ask for a fresh one."));
     } finally {
@@ -54,7 +56,10 @@ export default function ResetPassword() {
                 ? "That link has expired or was already used."
                 : "This page needs the link from the reset email."}
             </p>
-            <Link to="/forgot-password" className="btn btn-ghost mt-6">
+            <Link
+              to={`/forgot-password${next !== "/sign-in" ? `?next=${encodeURIComponent(next)}` : ""}`}
+              className="btn btn-ghost mt-6"
+            >
               ask for a fresh link
             </Link>
           </>

@@ -272,6 +272,118 @@ export function adminSetAppTags(
   );
 }
 
+/* ——— licensing desk: licenses, users, audit ————————————————— */
+
+export interface AdminLicense {
+  id: string;
+  userId: string;
+  plan: "free" | "pro";
+  status: "active" | "revoked";
+  startsAt: string;
+  expiresAt: string | null;
+  user?: { id: string; email: string; name: string } | null;
+  app?: { id: string; appId: string; name: string } | null;
+}
+
+export function adminLicenses(
+  opts: { limit?: number; offset?: number } = {},
+  req?: Request,
+): Promise<Page<AdminLicense>> {
+  const params = new URLSearchParams();
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  return apiPage<AdminLicense>(`/admin/licenses${qs ? `?${qs}` : ""}`, req);
+}
+
+export function adminAssignLicense(
+  body: { email?: string; userId?: string; appId: string; plan: "free" | "pro" },
+  req?: Request,
+): Promise<{ license: AdminLicense | null; result: string }> {
+  return api(
+    "/admin/licenses",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    req,
+  );
+}
+
+export function adminSetLicenseStatus(
+  id: string,
+  status: "active" | "revoked",
+  req?: Request,
+): Promise<AdminLicense> {
+  return api<AdminLicense>(
+    `/admin/licenses/${id}/status`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) },
+    req,
+  );
+}
+
+export interface AdminAuditRow {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorRole: string;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  metadata: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export function adminAudit(
+  opts: { limit?: number; offset?: number } = {},
+  req?: Request,
+): Promise<Page<AdminAuditRow>> {
+  const params = new URLSearchParams();
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  return apiPage<AdminAuditRow>(`/admin/audit${qs ? `?${qs}` : ""}`, req);
+}
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  displayName: string;
+  role: "customer" | "admin";
+  status: "active" | "suspended";
+  emailVerified: boolean;
+  licenseCount: number;
+  deviceCount: number;
+  createdAt: string;
+}
+
+export function adminUsers(q = "", req?: Request): Promise<{ users: AdminUserRow[] }> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  return api<{ users: AdminUserRow[] }>(`/v1/admin/users${qs}`, undefined, req);
+}
+
+export function adminSetUserStatus(
+  id: string,
+  status: "active" | "suspended",
+  req?: Request,
+): Promise<{ user: AdminUserRow }> {
+  return api(
+    `/v1/admin/users/${id}/status`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) },
+    req,
+  );
+}
+
+export function adminSetUserRole(
+  id: string,
+  role: "customer" | "admin" | "super_admin",
+  req?: Request,
+): Promise<{ user: AdminUserRow }> {
+  return api(
+    `/v1/admin/users/${id}/role`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }) },
+    req,
+  );
+}
+
 export function adminExport(req?: Request): Promise<unknown> {
   return api<unknown>("/admin/export", undefined, req);
 }
