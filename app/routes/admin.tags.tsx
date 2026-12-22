@@ -169,7 +169,7 @@ export default function AdminTags() {
   const removeTag = (t: AdminTag) =>
     ask({
       title: `Delete tag "${t.name}"?`,
-      body: "Products keep their other tags; this tag detaches from all of them.",
+      body: "Assets and apps keep their other tags; this tag detaches from all of them.",
       confirmLabel: "Delete tag",
       danger: true,
       action: () => {
@@ -202,7 +202,10 @@ export default function AdminTags() {
       {toast}
       {dialog}
       <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Tags</h1>
-      <p className="mt-2 max-w-[60ch] text-dim">Group packs and filter the catalog from here.</p>
+      <p className="mt-2 max-w-[60ch] text-dim">
+        Group assets and apps. Assets use tags for the assets filters; apps use them for the Apps
+        filters only.
+      </p>
 
       {error && (
         <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">
@@ -251,9 +254,18 @@ export default function AdminTags() {
                           <span className="label-caps mt-1 block text-dim">
                             {t.id < 0
                               ? "saving…"
-                              : (t.productCount ?? 0) === 0
+                              : (t.productCount ?? 0) === 0 && (t.appCount ?? 0) === 0
                                 ? "unused"
-                                : `on ${t.productCount} product${t.productCount === 1 ? "" : "s"}`}
+                                : [
+                                    (t.productCount ?? 0) > 0
+                                      ? `on ${t.productCount} asset${t.productCount === 1 ? "" : "s"}`
+                                      : null,
+                                    (t.appCount ?? 0) > 0
+                                      ? `on ${t.appCount} app${t.appCount === 1 ? "" : "s"}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
@@ -284,7 +296,7 @@ export default function AdminTags() {
         <aside className="min-w-0 space-y-6">
           <section className="panel rounded-2xl p-6" aria-labelledby="tags-new">
             <h2 id="tags-new" className="font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase">New tag</h2>
-            <p className="mt-1 text-[13px] text-dim">Name the label, then attach it to packs from their product page.</p>
+            <p className="mt-1 text-[13px] text-dim">Name the label, then attach it to assets or apps from their editor.</p>
             <form className="mt-4" onSubmit={addTag}>
               <label className="sr-only" htmlFor="new-tag">New tag name</label>
               <input
@@ -300,7 +312,7 @@ export default function AdminTags() {
               </button>
             </form>
             {addError && <p className="mt-3 text-[13px] text-danger" role="alert">{addError}</p>}
-            <p className="label-caps mt-4 border-t border-hairline pt-4 text-dim">new tags start unused until a pack carries them</p>
+            <p className="label-caps mt-4 border-t border-hairline pt-4 text-dim">new tags start unused until an asset or app carries them</p>
           </section>
         </aside>
       </div>

@@ -38,10 +38,13 @@ export interface Pack {
   tags?: { id: number; name: string }[];
   /** last product edit from the backend (ISO) — sitemap lastmod only */
   updatedAt?: string;
+  /** set on license products: the app they unlock */
+  appId?: string;
+  grantsTier?: "free" | "pro";
 }
 
 export const DATA_NOTE =
-  "Catalog served live from the ACE Stores API — prices in EGP, one license per pack.";
+  "Assets served live from the ACE Stores API — prices in EGP, one license per pack.";
 
 export const CURRENCY = { symbol: "E£", code: "EGP" };
 

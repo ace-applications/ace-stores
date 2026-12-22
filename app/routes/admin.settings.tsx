@@ -21,8 +21,9 @@ export async function clientLoader() {
     ]);
     return {
       settings,
+      // license products stay out of the featured picker — they are Apps, not assets
       liveProducts: products.rows
-        .filter((p) => p.published)
+        .filter((p) => p.published && !p.appId)
         .map((p) => ({ id: p.id, title: p.title })),
       tags: tags.map((t) => ({ id: t.id, name: t.name })),
       error: false,
@@ -86,7 +87,7 @@ const POLICY_FIELDS: Field[] = [
 
 const ALL_FIELDS = [...CHECKOUT_FIELDS, ...STOREFRONT_FIELDS, ...POLICY_FIELDS];
 // picked with controls, not text inputs; still part of the same draft + save
-const CHOICE_KEYS = ["featured_product", "storefront_tags"] as const;
+const CHOICE_KEYS = ["featured_product", "storefront_tags", "app_storefront_tags"] as const;
 const ALL_KEYS = [...ALL_FIELDS.map((f) => f.key), ...CHOICE_KEYS];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -157,8 +158,8 @@ export default function AdminSettings() {
     ask({
       title: nextHidden ? "Hide the store?" : "Show the store?",
       body: nextHidden
-        ? "Visitors see the coming-soon page instead of the catalog and checkout. Signed-in staff still reach the desk."
-        : "Visitors can browse the catalog and checkout again.",
+        ? "Visitors see the coming-soon page instead of the assets and checkout. Signed-in staff still reach the desk."
+        : "Visitors can browse the assets and checkout again.",
       confirmLabel: nextHidden ? "Hide store" : "Show store",
       danger: nextHidden,
       action: () => {
@@ -212,6 +213,16 @@ export default function AdminSettings() {
       ? activeTagIds.filter((x) => x !== id)
       : [...activeTagIds, id];
     setField("storefront_tags", next.join(","));
+  };
+  const activeAppTagIds = (draft.app_storefront_tags ?? "")
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const toggleAppTag = (id: number) => {
+    const next = activeAppTagIds.includes(id)
+      ? activeAppTagIds.filter((x) => x !== id)
+      : [...activeAppTagIds, id];
+    setField("app_storefront_tags", next.join(","));
   };
 
   return (
@@ -340,7 +351,7 @@ export default function AdminSettings() {
                 </span>
               </div>
               <div className="min-w-0">
-                <span id="set-storefront-tags" className="label-caps">Storefront tags</span>
+                <span id="set-storefront-tags" className="label-caps">Asset tags</span>
                 <div
                   className="mt-2 flex flex-wrap gap-2"
                   role="group"
@@ -365,8 +376,37 @@ export default function AdminSettings() {
                   )}
                 </div>
                 <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">
-                  Tags shown as filter chips on the catalog page and in the buyer&apos;s library.
+                  Tags shown as filter chips on the assets page and in the buyer&apos;s library.
                   Empty shows no tag chips.
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span id="set-app-storefront-tags" className="label-caps">App tags</span>
+                <div
+                  className="mt-2 flex flex-wrap gap-2"
+                  role="group"
+                  aria-labelledby="set-app-storefront-tags"
+                >
+                  {tags.map((t) => {
+                    const on = activeAppTagIds.includes(t.id);
+                    return (
+                      <label key={t.id} className="chip cursor-pointer" data-on={on}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          className="sr-only"
+                          onChange={() => toggleAppTag(t.id)}
+                        />
+                        {t.name}
+                      </label>
+                    );
+                  })}
+                  {tags.length === 0 && (
+                    <span className="label-caps text-dim">no tags yet — create some on the tags page</span>
+                  )}
+                </div>
+                <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">
+                  Tags shown as filter chips on the apps page. Empty shows no tag chips.
                 </span>
               </div>
             </div>

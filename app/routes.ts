@@ -7,9 +7,14 @@ export default [
   layout("routes/store.layout.tsx", [
     index("routes/home.tsx"),
     route("catalog", "routes/catalog.tsx"),
+    route("apps", "routes/apps.tsx"),
+    route("apps/:appId", "routes/apps.$appId.tsx"),
     route("pack/:slug", "routes/pack.$slug.tsx"),
     // stable cover URL for og:image / JSON-LD — the catalog thumbnail is presigned
     route("pack/:slug/cover", "routes/pack.$slug.cover.ts"),
+    route("apps/:appId/cover", "routes/apps.$appId.cover.ts"),
+    // desktop app sign-in handoff (ACE Authorizer flow)
+    route("authorize", "routes/authorize.tsx"),
     route("checkout", "routes/checkout.tsx"),
     route("library", "routes/library.tsx"),
     route("account", "routes/account.tsx"),
@@ -31,6 +36,11 @@ export default [
         index("routes/admin.products._index.tsx"),
         route("new", "routes/admin.products.new.tsx"),
         route(":id", "routes/admin.products.$id.tsx"),
+      ]),
+      route("apps", "routes/admin.apps.tsx", [
+        index("routes/admin.apps._index.tsx"),
+        route("new", "routes/admin.apps.new.tsx"),
+        route(":id", "routes/admin.apps.$id.tsx"),
       ]),
       route("tags", "routes/admin.tags.tsx"),
       route("settings", "routes/admin.settings.tsx"),

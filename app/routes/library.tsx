@@ -1,16 +1,17 @@
 import type { Route } from "./+types/library";
 import { Link, useLoaderData, useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
-import { formatDate, formatDay, formatPrice, ORDER_STATUS_LABEL } from "../data/products";
-import { authClient, fetchCatalog, fetchTags, settings } from "../lib/api";
+import { formatDate, formatDay, formatPrice, ORDER_STATUS_LABEL, type Pack } from "../data/products";
+import { authClient, fetchShopPacks, fetchTags, settings, type OrderShape } from "../lib/api";
 import { ORDERS_PAGE, useStore } from "../lib/store";
 import { OrderLine } from "../components/OrderLine";
 import { RowsSkeleton } from "../components/Pending";
 import { Shell } from "../components/Shell";
 
 export async function loader({ request }: Route.LoaderArgs) {
+  // assets + app tier products: owned app licenses still need their line + installer
   const [packs, s, allTags] = await Promise.all([
-    fetchCatalog(),
+    fetchShopPacks(),
     settings(request).catch(() => ({}) as { storefront_tags?: string }),
     fetchTags(request).catch(() => []),
   ]);
@@ -29,6 +30,23 @@ export async function loader({ request }: Route.LoaderArgs) {
 export function meta({}: Route.MetaArgs) {
   // Private surface — nothing here belongs in an index.
   return [{ title: "Your library — ACE Stores" }, { name: "robots", content: "noindex, nofollow" }];
+}
+
+/** Paid orders that only hold app licenses with no installer have nothing to
+ *  download — the license already works in the app. */
+function shelfStatus(order: OrderShape, packs: Pack[]): string {
+  const label = ORDER_STATUS_LABEL[order.status] ?? order.status;
+  if (
+    order.status === "paid" &&
+    order.items.length > 0 &&
+    order.items.every((it) => {
+      const pack = packs.find((p) => p.productId === it.productId);
+      return Boolean(pack?.appId) && !pack?.files?.length;
+    })
+  ) {
+    return "license active";
+  }
+  return label;
 }
 
 export default function Library() {
@@ -155,7 +173,7 @@ export default function Library() {
             </button>
           ) : (
             <Link to="/catalog" className="btn btn-primary mt-8">
-              shop the catalog
+              browse assets
             </Link>
           )}
         </div>
@@ -181,9 +199,11 @@ export default function Library() {
       : store.orders
           .map((order) => ({
             order,
-            items: order.items.filter((it) =>
-              packs.find((p) => p.productId === it.productId)?.tags?.some((t) => t.id === selectedTag),
-            ),
+            items: order.items.filter((it) => {
+              const pack = packs.find((p) => p.productId === it.productId);
+              // app licenses stay visible under any asset tag filter
+              return Boolean(pack?.appId) || pack?.tags?.some((t) => t.id === selectedTag);
+            }),
           }))
           .filter((x) => x.items.length > 0);
 
@@ -232,7 +252,7 @@ export default function Library() {
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-2">
               <h2 className="font-chrome text-sm font-bold tracking-[0.09em] text-accent-text uppercase">
                 order {order.id} ·{" "}
-                <span className="!text-dim">{ORDER_STATUS_LABEL[order.status] ?? order.status}</span>
+                <span className="!text-dim">{shelfStatus(order, packs)}</span>
               </h2>
               <span className="label-caps tnum">{formatDate(order.createdAt)}</span>
             </div>
@@ -270,7 +290,7 @@ export default function Library() {
                 <td className="border-b border-hairline py-2.5 text-ink">{o.id}</td>
                 <td className="border-b border-hairline py-2.5">{formatDay(o.createdAt)}</td>
                 <td className="hidden border-b border-hairline py-2.5 sm:table-cell">
-                    {ORDER_STATUS_LABEL[o.status] ?? o.status}
+                    {shelfStatus(o, packs)}
                   </td>
                 <td className="border-b border-hairline py-2.5 text-end text-ink">{formatPrice(o.totalPrice)}</td>
               </tr>

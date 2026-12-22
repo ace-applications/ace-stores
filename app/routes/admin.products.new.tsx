@@ -1,18 +1,19 @@
 import type { Route } from "./+types/admin.products.new";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { ProductEditor } from "../components/ProductEditor";
-import { adminTags } from "../lib/admin-api";
+import { adminApps, adminTags } from "../lib/admin-api";
 
 export async function clientLoader() {
   try {
-    return { tags: await adminTags(), error: false } as const;
+    const [tags, apps] = await Promise.all([adminTags(), adminApps().catch(() => [])]);
+    return { tags, apps, error: false } as const;
   } catch {
-    return { tags: [], error: true } as const;
+    return { tags: [], apps: [], error: true } as const;
   }
 }
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Admin — New product" }, { name: "robots", content: "noindex, nofollow" }];
+  return [{ title: "Admin — New asset" }, { name: "robots", content: "noindex, nofollow" }];
 }
 
 export function HydrateFallback() {
@@ -32,7 +33,7 @@ export function HydrateFallback() {
 }
 
 export default function AdminProductNew() {
-  const { tags, error } = useLoaderData<typeof clientLoader>();
+  const { tags, apps, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   return (
     <>
@@ -40,9 +41,9 @@ export default function AdminProductNew() {
         <svg aria-hidden width="14" height="14" viewBox="0 0 16 16">
           <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        Products
+        Assets
       </Link>
-      <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">New product</h1>
+      <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">New asset</h1>
       <p className="mt-2 text-dim">Create a draft first. You can add media, tags and files right after.</p>
       {error ? (
         <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">
@@ -51,7 +52,7 @@ export default function AdminProductNew() {
         </p>
       ) : (
         <div className="mt-6">
-          <ProductEditor product={null} tags={tags} creating />
+          <ProductEditor product={null} tags={tags} apps={apps} creating />
         </div>
       )}
     </>

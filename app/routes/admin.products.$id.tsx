@@ -1,26 +1,28 @@
 import type { Route } from "./+types/admin.products.$id";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { ProductEditor } from "../components/ProductEditor";
-import { adminProduct, adminTags } from "../lib/admin-api";
+import { adminApps, adminProduct, adminTags } from "../lib/admin-api";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const id = Number(params.id);
-  if (!Number.isInteger(id) || id <= 0) return { product: null, tags: [], error: false } as const;
+  if (!Number.isInteger(id) || id <= 0)
+    return { product: null, tags: [], apps: [], error: false } as const;
   try {
-    // one read for the product itself: an old link to a deleted pack is a
-    // missing product, not a reason to download the whole catalog
-    const [product, tags] = await Promise.all([
+    // one read for the asset itself: an old link to a deleted pack is a
+    // missing asset, not a reason to download the whole catalog
+    const [product, tags, apps] = await Promise.all([
       adminProduct(id).catch(() => null),
       adminTags(),
+      adminApps().catch(() => []),
     ]);
-    return { product, tags, error: false } as const;
+    return { product, tags, apps, error: false } as const;
   } catch {
-    return { product: null, tags: [], error: true } as const;
+    return { product: null, tags: [], apps: [], error: true } as const;
   }
 }
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Admin — Edit product" }, { name: "robots", content: "noindex, nofollow" }];
+  return [{ title: "Admin — Edit asset" }, { name: "robots", content: "noindex, nofollow" }];
 }
 
 export function HydrateFallback() {
@@ -46,7 +48,7 @@ export function HydrateFallback() {
 }
 
 export default function AdminProductEdit() {
-  const { product, tags, error } = useLoaderData<typeof clientLoader>();
+  const { product, tags, apps, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   return (
     <>
@@ -54,24 +56,24 @@ export default function AdminProductEdit() {
         <svg aria-hidden width="14" height="14" viewBox="0 0 16 16">
           <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        Products
+        Assets
       </Link>
       {!error && product ? (
         <>
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">{product.title}</h1>
-          <p className="mt-2 text-dim">Product #{product.id}</p>
+          <p className="mt-2 text-dim">Asset #{product.id}</p>
           <div className="mt-6">
-            <ProductEditor product={product} tags={tags} creating={false} />
+            <ProductEditor product={product} tags={tags} apps={apps} creating={false} />
           </div>
         </>
       ) : (
         <>
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-            {error ? "Product failed to load" : "Product not found"}
+            {error ? "Asset failed to load" : "Asset not found"}
           </h1>
           <p className="mt-4 flex flex-wrap items-center gap-3 text-dim">
-            {error ? "The desk couldn't reach the catalog." : "It may have been deleted, or the link is stale."}
-            <Link to="/admin/products" className="btn btn-ghost">All products</Link>
+            {error ? "The desk couldn't reach the assets." : "It may have been deleted, or the link is stale."}
+            <Link to="/admin/products" className="btn btn-ghost">All assets</Link>
             {error && <button type="button" className="btn btn-ghost" onClick={() => revalidator.revalidate()}>Retry</button>}
           </p>
         </>

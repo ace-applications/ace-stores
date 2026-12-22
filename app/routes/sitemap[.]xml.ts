@@ -1,4 +1,4 @@
-import { fetchCatalog, settings } from "../lib/api";
+import { fetchApps, fetchCatalog, settings, type AppShape } from "../lib/api";
 import type { Pack } from "../data/products";
 import { siteOrigin } from "../lib/seo";
 
@@ -16,6 +16,7 @@ export async function loader({ request }: { request: Request }) {
     .then((s) => s.store_hidden === "true")
     .catch(() => false);
   const packs: Pack[] = hidden ? [] : await fetchCatalog().catch(() => []);
+  const apps: AppShape[] = hidden ? [] : await fetchApps().catch(() => []);
 
   // Date-only W3C lastmod. A pack the backend reports no date for gets none:
   // a made-up date is worse than a missing one.
@@ -24,6 +25,11 @@ export async function loader({ request }: { request: Request }) {
     (latest, p) => (p.updatedAt && (!latest || p.updatedAt > latest) ? p.updatedAt : latest),
     undefined,
   );
+  const appNewest = (app: AppShape) =>
+    app.tiers.reduce<string | undefined>(
+      (latest, t) => (t.updatedAt && (!latest || t.updatedAt > latest) ? t.updatedAt : latest),
+      undefined,
+    );
 
   // An empty <urlset> fails many sitemap validators ("required tag: url"),
   // so even a hidden store lists the homepage. The page itself carries
@@ -33,9 +39,14 @@ export async function loader({ request }: { request: Request }) {
     : [
         { loc: `${origin}/`, lastmod: day(newest) },
         { loc: `${origin}/catalog`, lastmod: day(newest) },
+        { loc: `${origin}/apps`, lastmod: day(apps.reduce<string | undefined>((l, a) => { const d = appNewest(a); return d && (!l || d > l) ? d : l; }, undefined)) },
         ...packs.map((pack) => ({
           loc: `${origin}/pack/${pack.slug}`,
           lastmod: day(pack.updatedAt),
+        })),
+        ...apps.map((app) => ({
+          loc: `${origin}/apps/${app.appId}`,
+          lastmod: day(appNewest(app)),
         })),
         { loc: `${origin}/policies` },
       ];

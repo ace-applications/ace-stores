@@ -87,7 +87,7 @@ export function meta({ matches }: Route.MetaArgs) {
       "script:ld+json": {
         "@context": "https://schema.org",
         "@type": "ItemList",
-        name: "ACE Stores catalog",
+        name: "ACE Stores assets",
         numberOfItems: packs.length,
         itemListElement: packs.map((pack, i) => ({
           "@type": "ListItem",
@@ -255,22 +255,22 @@ export default function Catalog() {
           </svg>
           <p className="mt-6 font-display text-2xl font-bold text-ink">
             {error
-              ? "Catalog unreachable."
+              ? "Assets unreachable."
               : total > 0
-                ? "This page is past the end of the catalog."
+                ? "This page is past the end of the assets."
                 : "Nothing matches those filters."}
           </p>
           <p className="mx-auto mt-2 max-w-[48ch] text-[14px] text-dim">
             {error
-              ? "We couldn't load the catalog just now. Try again in a moment."
+              ? "We couldn't load the assets just now. Try again in a moment."
               : total > 0
-                ? "The catalog changed while you were paging — start again from the first page."
+                ? "The assets changed while you were paging — start again from the first page."
                 : tag
                   ? "No packs carry that tag yet — try clearing the tag."
                   : format
                   ? `No packs ship in ${format} yet — try clearing the format.`
                   : familyFilter === "all"
-                    ? "No packs in the catalog yet."
+                    ? "No packs in the assets yet."
                     : `No ${FAMILY_LABEL[familyFilter].toLowerCase()} yet — try all families.`}
           </p>
           {error ? (

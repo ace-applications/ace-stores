@@ -17,14 +17,23 @@ export default function StorefrontLayout() {
   const root = useRouteLoaderData("root") as { storeHidden?: boolean } | undefined;
   const hidden = root?.storeHidden ?? false;
   const authPath =
-    pathname === "/sign-in" || pathname === "/forgot-password" || pathname === "/reset-password";
+    pathname === "/sign-in" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/authorize";
+  // staff may complete the desktop app sign-in handoff from their own account
+  const allowAdmin = pathname === "/authorize";
 
   if (hidden) {
-    return <StorefrontGate>{authPath ? <Outlet /> : <ComingSoon />}</StorefrontGate>;
+    return (
+      <StorefrontGate allowAdmin={allowAdmin}>
+        {authPath ? <Outlet /> : <ComingSoon />}
+      </StorefrontGate>
+    );
   }
 
   return (
-    <StorefrontGate>
+    <StorefrontGate allowAdmin={allowAdmin}>
       <Outlet />
     </StorefrontGate>
   );

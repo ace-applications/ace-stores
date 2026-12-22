@@ -35,7 +35,7 @@ export default function AdminLayout() {
       <footer className="mt-16 border-t border-hairline">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 sm:px-6">
           <span className="label-caps">ACE Stores — staff desk</span>
-          <span className="label-caps">orders · products · tags · settings</span>
+          <span className="label-caps">orders · assets · apps · tags · settings</span>
         </div>
       </footer>
     </AdminGate>

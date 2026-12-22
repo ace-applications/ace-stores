@@ -143,7 +143,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <StoreProvider>
           <a
             href="#main"
-            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-chrome focus:text-[12.5px] focus:font-bold focus:tracking-[0.08em] focus:text-ground focus:uppercase"
+            className="fixed top-3 start-3 z-50 -translate-y-[200%] rounded-lg bg-accent px-4 py-2 font-chrome text-[12.5px] font-bold tracking-[0.08em] text-ground uppercase focus:translate-y-0"
           >
             skip to content
           </a>

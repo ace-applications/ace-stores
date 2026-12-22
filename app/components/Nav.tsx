@@ -14,7 +14,8 @@ const BUYER_STRIP = "One price per pack · downloads unlock when we confirm your
 export const DESK_NAV = [
   { to: "/admin", label: "Overview" },
   { to: "/admin/orders", label: "Orders" },
-  { to: "/admin/products", label: "Products" },
+  { to: "/admin/products", label: "Assets" },
+  { to: "/admin/apps", label: "Apps" },
   { to: "/admin/tags", label: "Tags" },
   { to: "/admin/settings", label: "Settings" },
 ] as const;
@@ -32,7 +33,8 @@ export function Nav() {
   const [announcement, setAnnouncement] = useState<string | null>(null);
   // standing on the sign-in page would loop ?next=/sign-in back onto itself
   const next = location.pathname === "/sign-in" ? "/" : location.pathname + location.search;
-  const desk = isAdmin(session?.user);
+  // the app sign-in handoff is an account action: show store chrome to staff too
+  const desk = isAdmin(session?.user) && location.pathname !== "/authorize";
 
   // admin can replace the buyer strip copy; a failed read keeps the house copy
   useEffect(() => {
@@ -48,9 +50,9 @@ export function Nav() {
     <header className="z-40 sm:sticky sm:top-0">
       {/* announcement strip — product truth, not a fake promotion */}
       <div className="bg-accent px-4 py-2 text-center">
-        <p className="font-chrome text-[12px] font-bold tracking-[0.08em] text-ground uppercase">
+        <p className="font-chrome text-[12px] leading-snug font-bold tracking-[0.08em] break-words text-ground uppercase">
           {desk
-            ? "Staff desk · orders, products, store settings"
+            ? "Staff desk · orders, assets, apps, settings"
             : announcement?.trim() || BUYER_STRIP}
         </p>
       </div>
@@ -92,7 +94,15 @@ export function Nav() {
                     `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
                   }
                 >
-                  Catalog
+                  Assets
+                </NavLink>
+                <NavLink
+                  to="/apps"
+                  className={({ isActive }) =>
+                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
+                  }
+                >
+                  Apps
                 </NavLink>
                 <NavLink
                   to="/library"

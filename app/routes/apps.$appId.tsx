@@ -1,0 +1,271 @@
+import type { Route } from "./+types/apps.$appId";
+import { Link, useLoaderData } from "react-router";
+import { formatPrice } from "../data/products";
+import { fetchApp, settings, type AppShape, type ProductShape } from "../lib/api";
+import { errorStatus } from "../lib/errors";
+import { abs, clamp, pageMeta } from "../lib/seo";
+import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
+import { AppMonogram } from "../components/AppMonogram";
+import { Markdown } from "../components/Markdown";
+import { useStore } from "../lib/store";
+
+interface AppRouteData {
+  app?: AppShape;
+  purchasable?: boolean;
+}
+
+export async function loader({ params, request }: Route.LoaderArgs) {
+  let app: AppShape;
+  try {
+    app = await fetchApp(params.appId);
+  } catch (err) {
+    if (errorStatus(err) === 404) throw new Response("App not found", { status: 404 });
+    throw err;
+  }
+  const { payment_instructions } = await settings(request).catch(
+    () => ({}) as { payment_instructions?: string },
+  );
+  return { app, purchasable: Boolean(payment_instructions?.trim()) };
+}
+
+export function meta({ matches }: Route.MetaArgs) {
+  const match = matches.find((m) => m?.id === "routes/apps.$appId");
+  const data = match && "loaderData" in match ? (match.loaderData as AppRouteData) : undefined;
+  const app = data?.app;
+  const title = app ? `${app.name} — app | ACE Stores` : "ACE Stores";
+  const description = app
+    ? clamp(
+        app.description?.trim() ||
+          `${app.name}: a desktop app by ACE with Free and Pro versions.`,
+        160,
+      )
+    : "Apps made by ACE.";
+  const image = app ? abs(`/apps/${app.appId}/cover`) : abs(logoMain);
+
+  const metas: Route.MetaDescriptors = pageMeta({
+    title,
+    description,
+    image,
+  });
+
+  if (app) {
+    const url = abs(`/apps/${app.appId}`);
+    const offers = app.tiers.map((tier) => ({
+      "@type": "Offer",
+      name: tier.grantsTier === "pro" ? "Pro" : "Free",
+      price: tier.price,
+      priceCurrency: "EGP",
+      url,
+      ...(data?.purchasable ? { availability: "https://schema.org/InStock" } : {}),
+    }));
+    metas.push({
+      "script:ld+json": {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            name: app.name,
+            description: app.description ?? `${app.name} by ACE`,
+            applicationCategory: "MultimediaApplication",
+            operatingSystem: "Windows",
+            brand: { "@type": "Brand", name: "ACE" },
+            image: [abs(`/apps/${app.appId}/cover`)],
+            ...(offers.length > 0 ? { offers } : {}),
+          },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "Home", item: abs("/") },
+              { "@type": "ListItem", position: 2, name: "Apps", item: abs("/apps") },
+              { "@type": "ListItem", position: 3, name: app.name, item: url },
+            ],
+          },
+        ],
+      },
+    });
+  }
+
+  return metas;
+}
+
+function tierOrder(tier: ProductShape): number {
+  return tier.grantsTier === "free" ? 0 : tier.grantsTier === "pro" ? 1 : 2;
+}
+
+/** Buyers read the label before "|" when the desk supplies one; otherwise the
+ *  stored key is humanized ("peak_normalization" → "Peak normalization"). */
+function featureLabel(raw: string): string {
+  const [label, key] = raw.split("|");
+  if (key !== undefined && label.trim()) return label.trim();
+  const clean = (key ?? raw)
+    .trim()
+    .replace(/^(pro|free)\./i, "")
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return raw;
+  return clean[0].toUpperCase() + clean.slice(1);
+}
+
+export default function AppDetail() {
+  const { app } = useLoaderData<typeof loader>();
+  const { addToCart, cart, inLibrary, hydrated } = useStore();
+  const tiers = [...app.tiers].sort((a, b) => tierOrder(a) - tierOrder(b));
+  const hasFree = tiers.some((t) => t.grantsTier === "free");
+  const hasPro = tiers.some((t) => t.grantsTier === "pro");
+  const tierBadge =
+    hasFree && hasPro
+      ? "ACE app · Free and Pro"
+      : hasPro
+        ? "ACE app · Pro"
+        : hasFree
+          ? "ACE app · Free"
+          : "ACE app";
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
+      <Link to="/apps" className="label-caps hover:!text-accent-text">
+        apps
+      </Link>
+
+      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3">
+        <h1 className="font-display text-[clamp(2rem,4vw,3.2rem)] leading-tight font-extrabold tracking-[-0.02em] text-ink uppercase">
+          {app.name}
+        </h1>
+        <span className="label-caps">{tierBadge}</span>
+      </div>
+
+      <div className="mt-8 grid items-start gap-8 lg:grid-cols-[7fr_5fr]">
+        <section className="order-2 min-w-0 lg:order-1">
+          <div
+            className={`mx-auto max-w-md overflow-hidden rounded-2xl lg:max-w-none ${
+              app.thumbnailUrl ? "" : "hidden lg:block"
+            }`}
+          >
+            {app.thumbnailUrl ? (
+              <img
+                src={app.thumbnailUrl}
+                alt={`${app.name} cover`}
+                className="block aspect-square w-full rounded-2xl border border-hairline object-cover"
+              />
+            ) : (
+              <AppMonogram
+                name={app.name}
+                className="aspect-[4/3] w-full rounded-2xl border border-hairline"
+              />
+            )}
+          </div>
+          {app.description?.trim() ? (
+            <Markdown source={app.description} className="mt-6 max-w-[68ch]" />
+          ) : null}
+          {app.tags.length > 0 && (
+            <div className="mt-6 flex flex-wrap items-center gap-1.5" aria-label="App tags">
+              {app.tags.map((t) => (
+                <span key={t.id} className="chip cursor-default">
+                  {t.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <aside className="order-1 min-w-0 lg:order-2">
+          {tiers.length > 0 ? (
+            <div className="grid gap-4">
+              {tiers.map((tier) => {
+                const tierName = tier.grantsTier === "pro" ? "Pro" : "Free";
+                const features = tier.grantsTier === "pro" ? app.proFeatures : app.freeFeatures;
+                const owned = hydrated && inLibrary(tier.id);
+                const inCart = cart.includes(String(tier.id));
+                const lowerTitle = tier.title.trim().toLowerCase();
+                const lowerName = app.name.trim().toLowerCase();
+                const showTitle =
+                  lowerTitle !== lowerName && lowerTitle !== `${lowerName} ${tierName.toLowerCase()}`;
+                return (
+                  <article key={tier.id} className="panel-raised rounded-2xl p-6">
+                    <div className="flex flex-wrap items-baseline justify-between gap-3">
+                      <h2 className="font-display text-2xl font-extrabold tracking-[-0.01em] text-ink uppercase">
+                        {tierName}
+                      </h2>
+                      {tier.price > 0 && (
+                        <span className="font-display text-3xl font-extrabold price-display text-ink">
+                          {formatPrice(tier.price)}
+                        </span>
+                      )}
+                    </div>
+                    {showTitle && <div className="label-caps mt-1">{tier.title}</div>}
+
+                    {features.length > 0 && (
+                      <ul className="mt-4 space-y-2 border-t border-hairline pt-4">
+                        {features.map((feature) => (
+                          <li key={feature} className="flex items-start gap-2.5 text-[14px] text-ink">
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              className="mt-1 shrink-0 text-dim"
+                              aria-hidden
+                            >
+                              <path
+                                d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span className="min-w-0 break-words">{featureLabel(feature)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="mt-4 border-t border-hairline pt-4 text-[13px] leading-relaxed text-dim">
+                      {tier.files.length > 0 ? (
+                        <>
+                          Includes download:{" "}
+                          <span className="text-ink">
+                            {tier.files.map((f) => f.name).join(", ")}
+                          </span>
+                          . Downloads unlock in your library after purchase.
+                        </>
+                      ) : (
+                        <>License activates in the app — sign in with your ACE account.</>
+                      )}
+                    </div>
+
+                    {owned ? (
+                      <Link to="/library" className="btn btn-accent mt-4 w-full">
+                        in your library — open
+                      </Link>
+                    ) : inCart ? (
+                      <Link to="/checkout" className="btn btn-accent mt-4 w-full">
+                        in cart — checkout
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-accent mt-4 w-full"
+                        onClick={() => addToCart(String(tier.id))}
+                      >
+                        {tier.grantsTier === "free" ? "get free" : "add to cart"}
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="panel rounded-2xl px-6 py-12 text-center">
+              <p className="font-display text-2xl font-bold text-ink">Not on sale yet.</p>
+              <p className="mx-auto mt-2 max-w-[42ch] text-[14px] text-dim">
+                The Free and Pro versions of {app.name} are not published. Check back soon.
+              </p>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

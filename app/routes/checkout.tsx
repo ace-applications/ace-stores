@@ -5,7 +5,7 @@ import { formatPrice, type Pack } from "../data/products";
 import {
   authClient,
   createOrder,
-  fetchCatalog,
+  fetchShopPacks,
   presignScreenshot,
   settings,
   type OrderShape,
@@ -20,7 +20,8 @@ import { Shell } from "../components/Shell";
 export async function loader({ request }: Route.LoaderArgs) {
   // no error swallowing here: a backend outage must not read as an empty cart
   // or as "no bank instructions set". The route error boundary owns it.
-  const [packs, s] = await Promise.all([fetchCatalog(), settings(request)]);
+  // assets + app tier products: a license product in the cart must resolve here
+  const [packs, s] = await Promise.all([fetchShopPacks(), settings(request)]);
   return { packs, paymentInstructions: s.payment_instructions ?? null, supportEmail: s.support_email ?? null };
 }
 
@@ -51,8 +52,22 @@ export default function Checkout() {
     .filter((p): p is Pack => Boolean(p));
   const total = items.reduce((sum, p) => sum + p.price, 0);
   const email = session?.user?.email ?? "";
+  const hasApps = items.some((p) => Boolean(p.appId));
+  const hasAssets = items.some((p) => !p.appId);
+  const allApps = hasApps && !hasAssets;
+  const itemWord = allApps
+    ? items.length === 1
+      ? "app license"
+      : "app licenses"
+    : hasApps
+      ? items.length === 1
+        ? "item"
+        : "items"
+      : items.length === 1
+        ? "pack"
+        : "packs";
 
-  // A pack can leave the catalog while it sits in someone's cart. Drop the id so
+  // A pack can leave the assets while it sits in someone's cart. Drop the id so
   // the header badge, this list and the total agree — and say so, because a
   // silently vanishing line reads as a lost order.
   useEffect(() => {
@@ -67,7 +82,7 @@ export default function Checkout() {
   const droppedNote =
     dropped > 0 ? (
       <p className="mt-3 text-[13px] text-dim" role="status">
-        {dropped === 1 ? "One pack" : `${dropped} packs`} left your cart —{" "}
+        {dropped === 1 ? "One item" : `${dropped} items`} left your cart —{" "}
         {dropped === 1 ? "it's" : "they're"} no longer on sale.
       </p>
     ) : null;
@@ -104,7 +119,7 @@ export default function Checkout() {
               </>
             ) : (
               <>
-                and your receipt is with us. We check transfers by hand — the files unlock in{" "}
+                and your receipt is with us. We check transfers by hand — everything unlocks in{" "}
                 <Link to="/library" className="text-accent-text underline underline-offset-4">
                   your library
                 </Link>{" "}
@@ -151,11 +166,11 @@ export default function Checkout() {
             </svg>
             <h1 className="mt-6 font-display text-3xl font-extrabold text-ink">Your cart is empty.</h1>
             <p className="mx-auto mt-2 max-w-[44ch] text-[14px] text-dim">
-              Nothing loaded yet — the catalog is one click away.
+              Nothing loaded yet — the assets are one click away.
             </p>
             {droppedNote}
             <Link to="/catalog" className="btn btn-primary mt-8">
-              shop the catalog
+              browse assets
             </Link>
           </div>
         </Shell>
@@ -167,7 +182,7 @@ export default function Checkout() {
           Your cart
         </h1>
         <p className="mt-2 max-w-[56ch] text-[14.5px] text-dim">
-          One price per pack. Everything here unlocks in your library the moment the order locks.
+          One price per item. Everything here unlocks in your library the moment the order locks.
         </p>
         {droppedNote}
 
@@ -183,14 +198,16 @@ export default function Checkout() {
                 </div>
                 <div className="min-w-0">
                   <Link
-                    to={`/pack/${p.slug}`}
+                    to={p.appId ? `/apps/${encodeURIComponent(p.appId)}` : `/pack/${p.slug}`}
                     className="font-display text-lg font-bold text-ink hover:text-accent-text"
                   >
                     {p.name}
                   </Link>
                   <div className="label-caps mt-0.5 truncate">
-                    {[p.formats.join(" · "), p.size].filter(Boolean).join(" · ") ||
-                      "file list pending"}
+                    {p.appId
+                      ? "app license — activates in the app"
+                      : [p.formats.join(" · "), p.size].filter(Boolean).join(" · ") ||
+                        "file list pending"}
                   </div>
                 </div>
               </div>
@@ -317,7 +334,7 @@ export default function Checkout() {
           Confirm the order
         </h1>
         <p className="mt-2 max-w-[56ch] text-[14.5px] text-dim">
-          {items.length} pack{items.length === 1 ? "" : "s"} ·{" "}
+          {items.length} {itemWord} ·{" "}
           <span className="tnum text-ink">{formatPrice(total)}</span> ·{" "}
           {total === 0 ? (
             <>
@@ -326,6 +343,16 @@ export default function Checkout() {
                 your library
               </Link>{" "}
               right away.
+            </>
+          ) : allApps ? (
+            <>the license activates in the app once we confirm your transfer.</>
+          ) : hasApps ? (
+            <>
+              downloads and licenses unlock in{" "}
+              <Link to="/library" className="text-accent-text">
+                your library
+              </Link>{" "}
+              once we confirm your transfer.
             </>
           ) : (
             <>
@@ -409,7 +436,7 @@ export default function Checkout() {
                   </span>
                 </label>
                 <p className="mt-4 border-t border-hairline pt-3 text-[13px] leading-relaxed text-dim">
-                  We check transfers by hand. Your files unlock once we confirm — usually the same
+                  We check transfers by hand. Your order unlocks once we confirm — usually the same
                   working day. Your cart stays intact until then.
                 </p>
               </>

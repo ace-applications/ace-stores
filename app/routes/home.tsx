@@ -115,7 +115,7 @@ export default function Home() {
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link to="/catalog" className="btn btn-primary">
-              shop the catalog
+              browse assets
             </Link>
           </div>
         </div>
@@ -230,11 +230,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ——— the catalog —————————————————————————————————— */}
+      {/* ——— the assets —————————————————————————————————— */}
       <section className="mt-16 pb-16">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">
-            The catalog
+            The assets
           </h2>
           <span className="label-caps tnum">{packs.length} packs · one price each</span>
         </div>
@@ -248,7 +248,7 @@ export default function Home() {
           <div className="mt-6">
             <p className="text-[14px] text-dim">
               {error
-                ? "We couldn't load the catalog just now. Try again in a moment — the rest of the store still works."
+                ? "We couldn't load the assets just now. Try again in a moment — the rest of the store still works."
                 : "No packs live yet — inventory lands here first."}
             </p>
             {error && (

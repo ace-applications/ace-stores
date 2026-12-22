@@ -25,11 +25,21 @@ export function AdminGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-/** Storefront side of the same split. Same early-render rule as AdminGate. */
-export function StorefrontGate({ children }: { children: React.ReactNode }) {
+/** Storefront side of the same split. Same early-render rule as AdminGate.
+ *  `allowAdmin` keeps the app sign-in handoff open to staff accounts — it is
+ *  an account action, not shop browsing. */
+export function StorefrontGate({
+  children,
+  allowAdmin = false,
+}: {
+  children: React.ReactNode;
+  allowAdmin?: boolean;
+}) {
   const { data: session, isPending } = authClient.useSession();
 
-  if (!isPending && isAdmin(session?.user)) return <Navigate to="/admin" replace />;
+  if (!isPending && !allowAdmin && isAdmin(session?.user)) {
+    return <Navigate to="/admin" replace />;
+  }
 
   return <>{children}</>;
 }

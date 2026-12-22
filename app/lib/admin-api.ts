@@ -1,5 +1,42 @@
 import { api, apiPage, type OrderShape, type Page, type ProductShape } from "./api";
 
+export interface AdminAppProduct {
+  id: number;
+  title: string;
+  price: number;
+  published: boolean;
+  grantsTier: string | null;
+}
+
+/** mirrors AdminAppShape in backend docs/frontend-handoff.md */
+export interface AdminApp {
+  id: string;
+  appId: string;
+  name: string;
+  description: string | null;
+  freeFeatures: string[];
+  proFeatures: string[];
+  allowedRedirects: string[];
+  status: "active" | "inactive";
+  offlineGraceHours: number;
+  thumbnailKey: string | null;
+  thumbnailUrl: string | null;
+  tags: { id: number; name: string }[];
+  products: AdminAppProduct[];
+}
+
+export interface AdminAppBody {
+  appId?: string;
+  name?: string;
+  description?: string | null;
+  freeFeatures?: string[];
+  proFeatures?: string[];
+  allowedRedirects?: string[];
+  thumbnailKey?: string | null;
+  status?: "active" | "inactive";
+  offlineGraceHours?: number;
+}
+
 /**
  * Admin desk endpoints. Every wrapper takes an optional `Request` and
  * forwards it so server-side loaders carry the session cookie — see `api()`.
@@ -70,6 +107,8 @@ export function adminCreateProduct(
     previewUrl?: string | null;
     thumbnailKey?: string | null;
     published?: boolean;
+    appId?: string | null;
+    grantsTier?: "free" | "pro" | null;
   },
   req?: Request,
 ): Promise<ProductShape> {
@@ -89,6 +128,8 @@ export function adminUpdateProduct(
     previewUrl: string | null;
     thumbnailKey: string | null;
     published: boolean;
+    appId: string | null;
+    grantsTier: "free" | "pro" | null;
   }>,
   req?: Request,
 ): Promise<ProductShape> {
@@ -134,8 +175,10 @@ export function adminDeleteFile(fileId: number, req?: Request): Promise<{ ok: bo
 export interface AdminTag {
   id: number;
   name: string;
-  /** how many products carry this tag — the desk's usage column */
+  /** how many assets carry this tag — the desk's usage column */
   productCount: number;
+  /** how many apps carry this tag */
+  appCount?: number;
 }
 
 /** Admin list page — includes drafts; the public /products filters them out. */
@@ -186,6 +229,44 @@ export function adminSetProductTags(
 ): Promise<{ productId: number; tagIds: number[] }> {
   return api<{ productId: number; tagIds: number[] }>(
     `/admin/products/${productId}/tags`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tagIds }) },
+    req,
+  );
+}
+
+/* ——— desktop apps (Apps section + licensing) ————————————————— */
+
+export function adminApps(req?: Request): Promise<AdminApp[]> {
+  return api<AdminApp[]>("/admin/desktop-apps", undefined, req);
+}
+
+export function adminApp(id: string, req?: Request): Promise<AdminApp> {
+  return api<AdminApp>(`/admin/desktop-apps/${id}`, undefined, req);
+}
+
+export function adminCreateApp(body: AdminAppBody, req?: Request): Promise<AdminApp> {
+  return api<AdminApp>(
+    "/admin/desktop-apps",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    req,
+  );
+}
+
+export function adminUpdateApp(id: string, body: AdminAppBody, req?: Request): Promise<AdminApp> {
+  return api<AdminApp>(
+    `/admin/desktop-apps/${id}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    req,
+  );
+}
+
+export function adminSetAppTags(
+  appId: string,
+  tagIds: number[],
+  req?: Request,
+): Promise<{ appId: string; tagIds: number[] }> {
+  return api<{ appId: string; tagIds: number[] }>(
+    `/admin/desktop-apps/${appId}/tags`,
     { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tagIds }) },
     req,
   );

@@ -33,7 +33,7 @@ export function OrderLine({
         <div className="min-w-0">
           {pack ? (
             <Link
-              to={`/pack/${pack.slug}`}
+              to={pack.appId ? `/apps/${encodeURIComponent(pack.appId)}` : `/pack/${pack.slug}`}
               className="font-display text-lg font-bold text-ink hover:text-accent-text"
             >
               {item.title}
@@ -42,13 +42,14 @@ export function OrderLine({
             <span className="font-display text-lg font-bold text-ink">{item.title}</span>
           )}
           <div className="label-caps mt-0.5">
-            {pack?.formats.join(" · ") || "—"} · {formatPrice(item.price)}
+            {pack?.appId ? "app license" : pack?.formats.join(" · ") || "—"} ·{" "}
+            {formatPrice(item.price)}
           </div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {pack && (
+        {pack && !pack.appId && (
           <button
             type="button"
             className="btn btn-ghost px-4! py-2!"
@@ -67,11 +68,18 @@ export function OrderLine({
 function FileDownloads({ order, pack }: { order: OrderShape; pack: Pack | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!pack?.files?.length || order.status !== "paid") {
-    return order.status !== "paid" ? (
+  if (order.status !== "paid") {
+    return pack ? (
       <span className="label-caps text-faint">
         downloads unlock when we confirm your transfer
       </span>
+    ) : null;
+  }
+  if (!pack) return null;
+  if (!pack.files?.length) {
+    // license product with no installer: the app unlocks it through /v1/licensing
+    return pack.appId ? (
+      <span className="label-caps text-dim">license active — sign in in the app</span>
     ) : null;
   }
   return (

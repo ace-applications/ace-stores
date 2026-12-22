@@ -9,6 +9,7 @@ import {
   adminPresign,
   adminSetProductTags,
   adminUpdateProduct,
+  type AdminApp,
   type AdminTag,
 } from "../lib/admin-api";
 import type { ProductShape } from "../lib/api";
@@ -29,10 +30,12 @@ type UploadState = { name: string; progress: number | null };
 export function ProductEditor({
   product,
   tags,
+  apps,
   creating,
 }: {
   product: ProductShape | null;
   tags: AdminTag[];
+  apps: AdminApp[];
   creating: boolean;
 }) {
   const revalidator = useRevalidator();
@@ -52,6 +55,9 @@ export function ProductEditor({
   const [price, setPrice] = useState(product ? String(product.price) : "");
   const [desc, setDesc] = useState(product?.description ?? "");
   const [descTab, setDescTab] = useState<"write" | "preview">("write");
+  // license link: appId + grantsTier travel together (backend enforces it)
+  const [appId, setAppId] = useState(product?.appId ?? "");
+  const [appTier, setAppTier] = useState<"free" | "pro">(product?.grantsTier ?? "free");
 
   const [tagIds, setTagIds] = useState<number[]>(() => product?.tags.map((t) => t.id) ?? []);
   const [savingTags, setSavingTags] = useState(false);
@@ -79,20 +85,36 @@ export function ProductEditor({
      loaded row changes id, and re-set explicitly after each successful save */
   const [baseline, setBaseline] = useState(() =>
     product
-      ? { title: product.title, price: String(product.price), desc: product.description ?? "" }
-      : { title: "", price: "", desc: "" },
+      ? {
+          title: product.title,
+          price: String(product.price),
+          desc: product.description ?? "",
+          appId: product.appId ?? "",
+          tier: product.grantsTier ?? "free",
+        }
+      : { title: "", price: "", desc: "", appId: "", tier: "free" },
   );
   useEffect(() => {
     if (product) {
       setTitle(product.title);
       setPrice(String(product.price));
       setDesc(product.description ?? "");
-      setBaseline({ title: product.title, price: String(product.price), desc: product.description ?? "" });
+      setAppId(product.appId ?? "");
+      setAppTier(product.grantsTier ?? "free");
+      setBaseline({
+        title: product.title,
+        price: String(product.price),
+        desc: product.description ?? "",
+        appId: product.appId ?? "",
+        tier: product.grantsTier ?? "free",
+      });
     } else {
       setTitle("");
       setPrice("");
       setDesc("");
-      setBaseline({ title: "", price: "", desc: "" });
+      setAppId("");
+      setAppTier("free");
+      setBaseline({ title: "", price: "", desc: "", appId: "", tier: "free" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when switching rows; mid-edit revalidates must not clobber typing
   }, [product?.id]);
@@ -116,12 +138,14 @@ export function ProductEditor({
     !creating &&
     (title !== baseline.title ||
       Math.trunc(Number(price) || 0) !== Number(baseline.price) ||
-      desc !== baseline.desc);
+      desc !== baseline.desc ||
+      appId !== baseline.appId ||
+      (appId !== "" && appTier !== baseline.tier));
 
   const blocker = useBlocker(dirty);
   useEffect(() => {
     if (blocker.state !== "blocked") return;
-    if (confirm("Unsaved changes — leave this product anyway?")) blocker.proceed();
+    if (confirm("Unsaved changes — leave this asset anyway?")) blocker.proceed();
     else blocker.reset();
   }, [blocker]);
   useEffect(() => {
@@ -151,6 +175,8 @@ export function ProductEditor({
       title: title.trim(),
       price: Math.trunc(Number(price) || 0),
       description: desc || null,
+      appId: appId || null,
+      grantsTier: appId ? appTier : null,
     };
     if (creating) {
       setCreatingBusy(true);
@@ -158,7 +184,7 @@ export function ProductEditor({
         const created = await adminCreateProduct({ ...body, published: false });
         navigate(`/admin/products/${created.id}`);
       } catch (err) {
-        setErr("details", friendlyError(err, "Couldn't create the product."));
+        setErr("details", friendlyError(err, "Couldn't create the asset."));
         setCreatingBusy(false);
       }
       return;
@@ -166,7 +192,13 @@ export function ProductEditor({
     setSavingDetails(true);
     try {
       await adminUpdateProduct(product!.id, body);
-      setBaseline({ title: body.title, price: String(body.price), desc: body.description ?? "" });
+      setBaseline({
+        title: body.title,
+        price: String(body.price),
+        desc: body.description ?? "",
+        appId: appId,
+        tier: appTier,
+      });
       show("Saved");
       revalidator.revalidate();
     } catch (err) {
@@ -339,9 +371,9 @@ export function ProductEditor({
 
   const deleteProduct = () =>
     ask({
-      title: "Delete this product?",
-      body: "Files and tags detach. Products with order history cannot be deleted.",
-      confirmLabel: "Delete product",
+                title: "Delete this asset?",
+          body: "Files and tags detach. Items with order history cannot be deleted.",
+          confirmLabel: "Delete asset",
       danger: true,
       action: () => {
         setErr("danger", null);
@@ -415,6 +447,43 @@ export function ProductEditor({
                     <span className="label-caps mt-1 block">whole EGP, no decimals</span>
                   </div>
                 </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label className="label-caps" htmlFor="ed-app">App (license product)</label>
+                    <select
+                      id="ed-app"
+                      className="field mt-2 w-full"
+                      value={appId}
+                      onChange={(e) => setAppId(e.target.value)}
+                    >
+                      <option value="">None — an asset</option>
+                      {apps.map((a) => (
+                        <option key={a.id} value={a.appId}>
+                          {a.name} ({a.appId})
+                        </option>
+                      ))}
+                    </select>
+                    <span className="label-caps mt-1 block">
+                      {appId
+                        ? "hidden from Assets; shown on the app page"
+                        : "leave empty for an asset pack"}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="label-caps" htmlFor="ed-tier">Tier</label>
+                    <select
+                      id="ed-tier"
+                      className="field mt-2 w-full"
+                      value={appTier}
+                      disabled={!appId}
+                      onChange={(e) => setAppTier(e.target.value === "pro" ? "pro" : "free")}
+                    >
+                      <option value="free">Free</option>
+                      <option value="pro">Pro</option>
+                    </select>
+                    <span className="label-caps mt-1 block">one product per app and tier</span>
+                  </div>
+                </div>
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="label-caps" htmlFor="ed-desc">Description</label>
@@ -461,8 +530,8 @@ export function ProductEditor({
                 <p className="mt-4 text-[13px] text-danger" role="alert">{errors.details}</p>
               )}
               <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-hairline pt-4">
-                <button type="submit" className="btn btn-primary" disabled={savingDetails || creatingBusy || !saveable} data-busy={savingDetails || creatingBusy || undefined}>
-                  {creating ? (creatingBusy ? "Creating…" : "Create draft") : savingDetails ? "Saving…" : dirty ? "Save changes" : "Saved"}
+                <button type="submit" className="btn btn-primary" disabled={savingDetails || creatingBusy || !saveable || (!creating && !dirty)} data-busy={savingDetails || creatingBusy || undefined}>
+                  {creating ? (creatingBusy ? "Creating…" : "Create draft") : savingDetails ? "Saving…" : "Save changes"}
                 </button>
                 {dirty && <span className="label-caps text-dim">unsaved changes</span>}
               </div>
@@ -603,10 +672,10 @@ export function ProductEditor({
               <section className="rounded-2xl border border-danger/40 p-6">
                 <h2 className="font-display text-xl font-bold tracking-[-0.01em] text-danger uppercase">Danger zone</h2>
                 <p className="mt-2 text-[13px] text-dim">
-                  Deletes the storefront pack, its files and its tag links. Products with order history cannot be deleted.
+                  Deletes the storefront pack, its files and its tag links. Items with order history cannot be deleted.
                 </p>
                 <button type="button" className="btn btn-primary mt-4 w-full" data-danger disabled={deletingProduct} data-busy={deletingProduct || undefined} onClick={() => deleteProduct()}>
-                  {deletingProduct ? "Deleting…" : "Delete product"}
+                  {deletingProduct ? "Deleting…" : "Delete asset"}
                 </button>
                 {errors.danger && <p className="mt-3 text-[13px] text-danger" role="alert">{errors.danger}</p>}
               </section>
@@ -616,7 +685,7 @@ export function ProductEditor({
       </div>
 
       {busyUpload && <span className="sr-only" aria-live="polite">Upload in progress</span>}
-      {dirty && !creating && <span className="sr-only" aria-live="polite">Product has unsaved changes</span>}
+      {dirty && !creating && <span className="sr-only" aria-live="polite">Asset has unsaved changes</span>}
     </>
   );
 }
@@ -647,7 +716,7 @@ function UploadMeter({ upload }: { upload: UploadState }) {
 
 /** PUT the bytes straight to storage — no credentials, Content-Type must match
  *  the signed value. XHR (not fetch) so a large pack upload reports progress. */
-function uploadToBucket(
+export function uploadToBucket(
   uploadUrl: string,
   file: File,
   contentType: string,

@@ -113,15 +113,18 @@ function ListSkeleton() {
 
 /** Skeleton shaped like the destination, chosen from its path. */
 export function PageSkeleton({ path }: { path: string }) {
-  const shape = path.startsWith("/pack/") ? (
-    <DetailSkeleton />
-  ) : path === "/" ? (
-    <GridSkeleton chips={false} />
-  ) : path.startsWith("/catalog") ? (
-    <GridSkeleton chips />
-  ) : (
-    <ListSkeleton />
-  );
+  const shape =
+    path.startsWith("/pack/") || path.startsWith("/apps/") ? (
+      <DetailSkeleton />
+    ) : path === "/" ? (
+      <GridSkeleton chips={false} />
+    ) : path === "/apps" ? (
+      <GridSkeleton chips={false} />
+    ) : path.startsWith("/catalog") ? (
+      <GridSkeleton chips />
+    ) : (
+      <ListSkeleton />
+    );
 
   return (
     <div aria-busy="true">

@@ -31,7 +31,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
 }
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Admin — Products" }, { name: "robots", content: "noindex, nofollow" }];
+  return [{ title: "Admin — Assets" }, { name: "robots", content: "noindex, nofollow" }];
 }
 
 export function HydrateFallback() {
@@ -87,12 +87,12 @@ export default function AdminProductsIndex() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Products</h1>
+          <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">Assets</h1>
           {drafts > 0 && <p className="label-caps mt-1 text-dim">{drafts} draft{drafts > 1 ? "s" : ""} hidden from the storefront</p>}
         </div>
         <div className="flex w-full items-center gap-2 sm:w-auto">
           <label className="field flex min-w-0 basis-[17rem] items-center gap-2 py-1.5 sm:min-w-[16rem]">
-            <span className="sr-only">Search products</span>
+            <span className="sr-only">Search assets</span>
             <input
               className="w-full bg-transparent text-ink outline-none"
               placeholder="Search title…"
@@ -100,13 +100,13 @@ export default function AdminProductsIndex() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <Link to="/admin/products/new" className="btn btn-primary shrink-0 whitespace-nowrap">New product</Link>
+          <Link to="/admin/products/new" className="btn btn-primary shrink-0 whitespace-nowrap">New asset</Link>
         </div>
       </div>
 
       {error && (
         <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">
-          Failed to load products
+          Failed to load assets
           <button type="button" className="btn btn-ghost" onClick={() => revalidator.revalidate()}>Retry</button>
         </p>
       )}
@@ -114,14 +114,14 @@ export default function AdminProductsIndex() {
       <div className="mt-6" aria-busy={error}>
         {!error && products.length === 0 ? (
           <div className="panel rounded-2xl p-6">
-            <p className="text-dim">{q ? "No products match that search." : "No products yet."}</p>
-            <p className="label-caps mt-2">create one with “new product”, then attach files and a cover</p>
+            <p className="text-dim">{q ? "No assets match that search." : "No assets yet."}</p>
+            <p className="label-caps mt-2">create one with “new asset”, then attach files and a cover</p>
           </div>
         ) : (
           <>
             <div className="mb-2 hidden grid-cols-[3rem_minmax(0,1fr)_5rem_5rem_1rem] items-center gap-4 px-4 sm:grid">
               <span aria-hidden />
-              <span className="label-caps">Product</span>
+              <span className="label-caps">Asset</span>
               <span className="label-caps">Files</span>
               <span className="label-caps text-end">Price</span>
               <span aria-hidden />
@@ -143,9 +143,16 @@ export default function AdminProductsIndex() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-display font-bold">{p.title}</span>
                       {!p.published && <span className="chip">draft</span>}
+                      {p.appId && (
+                        <span className="chip">app · {p.grantsTier ?? "—"}</span>
+                      )}
                     </div>
                     <div className="mt-0.5 truncate text-[13px] text-dim">
-                      {p.tags.length > 0 ? p.tags.map((t) => t.name).join(" · ") : "no tags"}
+                      {p.tags.length > 0
+                        ? p.tags.map((t) => t.name).join(" · ")
+                        : p.appId
+                          ? `license for ${p.appId}`
+                          : "no tags"}
                     </div>
                   </div>
                   <span className="label-caps tnum hidden sm:block">{p.files.length} file{p.files.length === 1 ? "" : "s"}</span>
@@ -163,7 +170,7 @@ export default function AdminProductsIndex() {
       {total > PAGE && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <span className="label-caps tnum">
-            products {page * PAGE + 1}–{page * PAGE + products.length} of {total}
+            assets {page * PAGE + 1}–{page * PAGE + products.length} of {total}
           </span>
           <div className="flex gap-2">
             <button

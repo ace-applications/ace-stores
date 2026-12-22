@@ -1,7 +1,7 @@
 import type { Route } from "./+types/pack.$slug";
-import { Link, useLoaderData } from "react-router";
+import { Link, redirect, useLoaderData } from "react-router";
 import { FAMILY_LABEL, formatPrice, type Pack } from "../data/products";
-import { fetchCatalog, settings } from "../lib/api";
+import { fetchApps, fetchCatalog, productToPack, settings } from "../lib/api";
 import { abs, clamp, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { CoverArt } from "../components/CoverArt";
@@ -14,9 +14,21 @@ interface ProductRouteData {
 }
 
 export async function loader({ params, request }: Route.LoaderArgs) {
-  const packs = await fetchCatalog();
+  const [packs, apps] = await Promise.all([fetchCatalog(), fetchApps().catch(() => [])]);
   const pack = packs.find((p) => p.slug === params.slug);
-  if (!pack) throw new Response("Pack not found", { status: 404 });
+  if (!pack) {
+    // license products are hidden from the assets list: their old pack URLs
+    // land on the app page instead of a dead 404
+    const taken = new Set(packs.map((p) => p.slug));
+    for (const app of apps) {
+      for (const tier of app.tiers) {
+        if (productToPack(tier, taken).slug === params.slug) {
+          throw redirect(`/apps/${encodeURIComponent(app.appId)}`);
+        }
+      }
+    }
+    throw new Response("Pack not found", { status: 404 });
+  }
   // Whether the store can actually take a payment decides if we may claim
   // InStock — see the JSON-LD below. PRODUCT.md forbids fabricated claims.
   const { payment_instructions } = await settings(request).catch(() => ({}) as { payment_instructions?: string });
@@ -76,7 +88,7 @@ export function meta({ matches }: Route.MetaArgs) {
             "@type": "BreadcrumbList",
             itemListElement: [
               { "@type": "ListItem", position: 1, name: "Home", item: abs("/") },
-              { "@type": "ListItem", position: 2, name: "Catalog", item: abs("/catalog") },
+              { "@type": "ListItem", position: 2, name: "Assets", item: abs("/catalog") },
               { "@type": "ListItem", position: 3, name: pack.name, item: url },
             ],
           },
@@ -97,7 +109,7 @@ export default function PackDetail() {
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
       <Link to="/catalog" className="label-caps hover:!text-accent-text">
-        catalog
+        assets
       </Link>
 
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3">

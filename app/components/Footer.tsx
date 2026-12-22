@@ -21,7 +21,12 @@ export function Footer() {
           <ul className="mt-3 space-y-2 text-[13.5px]">
             <li>
               <Link to="/catalog" className="text-dim hover:text-accent-text">
-                Full catalog
+                All assets
+              </Link>
+            </li>
+            <li>
+              <Link to="/apps" className="text-dim hover:text-accent-text">
+                Apps
               </Link>
             </li>
             <li>

@@ -33,10 +33,24 @@ export interface ProductShape {
   price: number; // whole EGP
   previewUrl: string | null;
   published: boolean; // drafts are hidden from the storefront
+  appId: string | null; // set => license product (hidden from /products)
+  grantsTier: "free" | "pro" | null;
   thumbnailUrl: string | null; // presigned — EXPIRES, refetched per load
   updatedAt?: string; // ISO; sitemap lastmod. Optional: older backends omit it
   files: { id: number; name: string; sizeBytes: number | null }[];
   tags: { id: number; name: string }[];
+}
+
+/** mirrors AppShape in docs/frontend-handoff.md — public /apps read */
+export interface AppShape {
+  appId: string;
+  name: string;
+  description: string | null;
+  freeFeatures: string[];
+  proFeatures: string[];
+  thumbnailUrl: string | null; // presigned — EXPIRES, refetched per load
+  tags: { id: number; name: string }[]; // Apps section only
+  tiers: ProductShape[]; // published Free/Pro license products
 }
 
 /** mirrors OrderShape in docs/frontend-handoff.md */
@@ -89,8 +103,16 @@ async function request(path: string, init?: RequestInit, req?: Request): Promise
     let serverMessage: string | undefined;
     try {
       const body = (await res.json()) as { error?: unknown };
-      // zod failures answer { error: { name: "ZodError", ... } } — not a sentence
+      // zod failures answer { error: { name: "ZodError", ... } } — not a sentence;
+      // /v1/* answers { error: { code, message } } — message is prose
       if (typeof body?.error === "string") serverMessage = body.error;
+      else if (
+        body?.error &&
+        typeof body.error === "object" &&
+        typeof (body.error as { message?: unknown }).message === "string"
+      ) {
+        serverMessage = (body.error as { message: string }).message;
+      }
     } catch {
       /* non-JSON body — status alone is enough */
     }
@@ -166,6 +188,7 @@ export interface AppSettings {
   store_hidden?: string;
   featured_product?: string;
   storefront_tags?: string;
+  app_storefront_tags?: string;
 }
 
 export function settings(req?: Request): Promise<AppSettings> {
@@ -262,7 +285,26 @@ export function productToPack(p: ProductShape, taken: Set<string>): Pack {
     preview: previewSrc(p.previewUrl) ?? undefined,
     files: p.files.map((f) => ({ id: f.id, name: f.name })),
     tags: p.tags,
+    appId: p.appId ?? undefined,
+    grantsTier: p.grantsTier ?? undefined,
   };
+}
+
+/** Public apps list: active apps with their published Free/Pro products. */
+export function fetchApps(req?: Request): Promise<AppShape[]> {
+  return api<AppShape[]>("/apps", undefined, req);
+}
+
+export function fetchApp(appId: string, req?: Request): Promise<AppShape> {
+  return api<AppShape>(`/apps/${encodeURIComponent(appId)}`, undefined, req);
+}
+
+/** Assets + every app tier product, adapted to Pack. Cart, checkout and the
+ *  library resolve both catalogs through this one read. */
+export async function fetchShopPacks(): Promise<Pack[]> {
+  const [assets, apps] = await Promise.all([fetchCatalog(), fetchApps()]);
+  const taken = new Set(assets.map((p) => p.slug));
+  return [...assets, ...apps.flatMap((app) => app.tiers.map((p) => productToPack(p, taken)))];
 }
 
 /** The whole catalog, unpaged. Surfaces that need every pack — slug routing,
@@ -322,4 +364,52 @@ export function fetchTags(req?: Request): Promise<TagShape[]> {
  *  every product just to know which formats exist. */
 export function fetchCatalogFacets(): Promise<CatalogFacets> {
   return api<CatalogFacets>("/products/facets");
+}
+
+/* ——— desktop app authorization (/v1/auth) ————————————————— */
+
+export interface DesktopAuthorizeQuery {
+  client_id: string;
+  redirect_uri: string;
+  response_type: string;
+  code_challenge: string;
+  code_challenge_method: string;
+  state: string;
+  nonce?: string;
+}
+
+export interface DesktopCodeResponse {
+  code: string | null;
+  state: string;
+  redirectUri: string;
+  nonce?: string | null;
+}
+
+/** GET /v1/auth/authorize with the buyer's store cookie: silent SSO when signed
+ *  in, `{ code: null }` when the page must ask for credentials. */
+export function desktopAuthorize(
+  q: DesktopAuthorizeQuery,
+  req?: Request,
+): Promise<DesktopCodeResponse> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(q)) if (value) params.set(key, value);
+  return api<DesktopCodeResponse>(`/v1/auth/authorize?${params.toString()}`, undefined, req);
+}
+
+/** POST /v1/auth/login from the /authorize page — returns the one-time code. */
+export function desktopLogin(body: {
+  email: string;
+  password: string;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  codeChallengeMethod: "S256";
+  state: string;
+  nonce?: string;
+}): Promise<DesktopCodeResponse> {
+  return api<DesktopCodeResponse>("/v1/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
