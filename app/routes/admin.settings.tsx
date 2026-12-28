@@ -9,6 +9,7 @@ import {
   adminUpdateSettings,
 } from "../lib/admin-api";
 import { friendlyError } from "../lib/errors";
+import { STOREFRONT_TABS, hiddenStorefrontTabs, type StorefrontTabId } from "../lib/storefront-tabs";
 import { useConfirm, useToast } from "../components/admin-ux";
 
 /** clientLoader on purpose: see admin.tsx — SSR would send no session cookie. */
@@ -87,7 +88,7 @@ const POLICY_FIELDS: Field[] = [
 
 const ALL_FIELDS = [...CHECKOUT_FIELDS, ...STOREFRONT_FIELDS, ...POLICY_FIELDS];
 // picked with controls, not text inputs; still part of the same draft + save
-const CHOICE_KEYS = ["featured_product", "storefront_tags", "app_storefront_tags"] as const;
+const CHOICE_KEYS = ["featured_product", "storefront_tags", "app_storefront_tags", "storefront_hidden_tabs"] as const;
 const ALL_KEYS = [...ALL_FIELDS.map((f) => f.key), ...CHOICE_KEYS];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -224,6 +225,18 @@ export default function AdminSettings() {
       : [...activeAppTagIds, id];
     setField("app_storefront_tags", next.join(","));
   };
+  const hiddenTabs = hiddenStorefrontTabs(draft.storefront_hidden_tabs);
+  const toggleTab = (id: StorefrontTabId) => {
+    const next = hiddenTabs.includes(id)
+      ? hiddenTabs.filter((x) => x !== id)
+      : [...hiddenTabs, id];
+    setField(
+      "storefront_hidden_tabs",
+      STOREFRONT_TABS.map((tab) => tab.id)
+        .filter((tabId) => next.includes(tabId))
+        .join(","),
+    );
+  };
 
   return (
     <>
@@ -327,6 +340,32 @@ export default function AdminSettings() {
               <p className="mt-2 text-[13px] text-danger" role="alert">{hiddenError}</p>
             )}
             <div className="mt-5 space-y-5 border-t border-hairline pt-5">
+              <div className="min-w-0">
+                <span id="set-storefront-tabs" className="label-caps">Storefront tabs</span>
+                <div
+                  className="mt-2 flex flex-wrap gap-2"
+                  role="group"
+                  aria-labelledby="set-storefront-tabs"
+                >
+                  {STOREFRONT_TABS.map((tab) => {
+                    const shown = !hiddenTabs.includes(tab.id);
+                    return (
+                      <label key={tab.id} className="chip cursor-pointer" data-on={shown}>
+                        <input
+                          type="checkbox"
+                          checked={shown}
+                          className="sr-only"
+                          onChange={() => toggleTab(tab.id)}
+                        />
+                        {tab.label}
+                      </label>
+                    );
+                  })}
+                </div>
+                <span className="mt-1.5 block max-w-[64ch] text-[13px] text-dim">
+                  Tabs shown in the buyer header. Unchecked tabs stay reachable by URL.
+                </span>
+              </div>
               {STOREFRONT_FIELDS.map((f) => (
                 <FieldInput key={f.key} f={f} value={draft[f.key] ?? ""} onChange={(v) => setField(f.key, v)} />
               ))}

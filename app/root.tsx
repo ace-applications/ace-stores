@@ -19,6 +19,7 @@ import { Footer } from "./components/Footer";
 import { PageSkeleton, RouteProgress, useRouteChange } from "./components/Pending";
 import { abs, pageMeta } from "./lib/seo";
 import { API_BASE, settings } from "./lib/api";
+import { hiddenStorefrontTabs } from "./lib/storefront-tabs";
 import { wireInpCanary } from "./lib/inp-canary";
 import logoMain from "../assets/Logo/ACE-Stores-logo-white.png";
 // Imported, not string-built: Vite hashes these names at build time, so a
@@ -76,9 +77,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     return redirect(`${targetOrigin}${path}${url.search}`, { status: 301 });
   }
   try {
-    return { storeHidden: (await settings(request)).store_hidden === "true" };
+    const s = await settings(request);
+    return {
+      storeHidden: s.store_hidden === "true",
+      hiddenTabs: hiddenStorefrontTabs(s.storefront_hidden_tabs),
+    };
   } catch {
-    return { storeHidden: false };
+    return { storeHidden: false, hiddenTabs: [] };
   }
 }
 

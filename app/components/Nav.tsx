@@ -1,7 +1,8 @@
-import { Link, NavLink, useLocation } from "react-router";
+import { Link, NavLink, useLocation, useRouteLoaderData } from "react-router";
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { authClient, settingsCached } from "../lib/api";
+import { STOREFRONT_TABS, type StorefrontTabId } from "../lib/storefront-tabs";
 import { isAdmin } from "../lib/session";
 import logoWhite from "../../assets/Logo/ACE-Stores-logo-white.png";
 
@@ -32,6 +33,8 @@ export const DESK_NAV = [
 export function Nav() {
   const { cart } = useStore();
   const location = useLocation();
+  const rootData = useRouteLoaderData("root") as { hiddenTabs?: StorefrontTabId[] } | undefined;
+  const hiddenTabs = new Set(rootData?.hiddenTabs ?? []);
   const { data: session } = authClient.useSession();
   const [announcement, setAnnouncement] = useState<string | null>(null);
   // standing on the sign-in page would loop ?next=/sign-in back onto itself
@@ -91,30 +94,17 @@ export function Nav() {
               <>
                 {/* Cart stays first on narrow screens: it is the only route into
                     the cart, and the session block would push it off-canvas. */}
-                <NavLink
-                  to="/catalog"
-                  className={({ isActive }) =>
-                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
-                  }
-                >
-                  Assets
-                </NavLink>
-                <NavLink
-                  to="/apps"
-                  className={({ isActive }) =>
-                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
-                  }
-                >
-                  Apps
-                </NavLink>
-                <NavLink
-                  to="/library"
-                  className={({ isActive }) =>
-                    `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
-                  }
-                >
-                  Library
-                </NavLink>
+                {STOREFRONT_TABS.filter((tab) => !hiddenTabs.has(tab.id)).map((tab) => (
+                  <NavLink
+                    key={tab.id}
+                    to={tab.to}
+                    className={({ isActive }) =>
+                      `${LINK} ${isActive ? "text-accent-text" : "text-dim hover:text-ink"}`
+                    }
+                  >
+                    {tab.label}
+                  </NavLink>
+                ))}
                 {session?.user && (
                   <NavLink
                     to="/account"

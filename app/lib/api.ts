@@ -189,6 +189,7 @@ export interface AppSettings {
   featured_product?: string;
   storefront_tags?: string;
   app_storefront_tags?: string;
+  storefront_hidden_tabs?: string;
 }
 
 export function settings(req?: Request): Promise<AppSettings> {
