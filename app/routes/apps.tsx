@@ -26,7 +26,7 @@ export function meta({}: Route.MetaArgs) {
   const metas: Route.MetaDescriptors = pageMeta({
     title: "Apps — ACE Software | ACE Stores",
     description:
-      "Apps made by ACE. See what each app does, compare the Free and Pro versions, and get a license tied to your ACE account.",
+      "Apps made by ACE. See what each app does, compare available Free and Pro versions, and get a license tied to your ACE account.",
     image: abs(logoMain),
   });
   return metas;
@@ -38,7 +38,8 @@ function tierSummary(app: AppShape): string {
   return [...app.tiers]
     .sort((a, b) => order(a) - order(b))
     .map((t) => {
-      const label = t.grantsTier === "pro" ? "Pro" : "Free";
+      const label =
+        t.grantsTier === "pro" ? "Pro" : t.grantsTier === "free" ? "Free" : t.title;
       return t.price > 0 ? `${label} ${formatPrice(t.price)}` : label;
     })
     .join(" · ");
@@ -66,6 +67,22 @@ export default function Apps() {
 
   const tagParam = searchParams.get("tag");
   const requested = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : null;
+  // Allow deep links from app detail tag chips even if a tag isn't curated on /apps
+  if (requested !== null && !tagMap.has(requested)) {
+    let name: string | null = null;
+    let count = 0;
+    for (const app of apps) {
+      const match = app.tags.find((t) => t.id === requested);
+      if (!match) continue;
+      name = match.name;
+      count++;
+    }
+    if (name !== null) {
+      tagMap.set(requested, { id: requested, name, count });
+      tags.push({ id: requested, name, count });
+      tags.sort((a, b) => a.name.localeCompare(b.name));
+    }
+  }
   const selectedTag = requested !== null && tags.some((t) => t.id === requested) ? requested : null;
   const setTag = (value: number | null) => {
     const next = new URLSearchParams(searchParams);
@@ -90,7 +107,7 @@ export default function Apps() {
         </span>
       </div>
       <p className="mt-3 max-w-[60ch] text-[14.5px] leading-relaxed text-dim">
-        Apps made by ACE. Each one has a Free version and a Pro version — the license lives on
+        Apps made by ACE. Free or Pro versions are listed where available — the license lives on
         your ACE account.
       </p>
 

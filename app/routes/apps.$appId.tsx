@@ -1,5 +1,5 @@
 import type { Route } from "./+types/apps.$appId";
-import { Link, useLoaderData } from "react-router";
+import { Link, useLoaderData, useNavigate } from "react-router";
 import { formatPrice } from "../data/products";
 import { fetchApp, settings, type AppShape, type ProductShape } from "../lib/api";
 import { errorStatus } from "../lib/errors";
@@ -37,7 +37,7 @@ export function meta({ matches }: Route.MetaArgs) {
   const description = app
     ? clamp(
         app.description?.trim() ||
-          `${app.name}: a desktop app by ACE with Free and Pro versions.`,
+          `${app.name}: a desktop app by ACE with Free or Pro licensing where available.`,
         160,
       )
     : "Apps made by ACE.";
@@ -53,11 +53,14 @@ export function meta({ matches }: Route.MetaArgs) {
     const url = abs(`/apps/${app.appId}`);
     const offers = app.tiers.map((tier) => ({
       "@type": "Offer",
-      name: tier.grantsTier === "pro" ? "Pro" : "Free",
+      name:
+        tier.grantsTier === "pro" ? "Pro" : tier.grantsTier === "free" ? "Free" : tier.title,
       price: tier.price,
       priceCurrency: "EGP",
       url,
-      ...(data?.purchasable ? { availability: "https://schema.org/InStock" } : {}),
+      ...(tier.price === 0 || data?.purchasable
+        ? { availability: "https://schema.org/InStock" }
+        : {}),
     }));
     metas.push({
       "script:ld+json": {
@@ -68,7 +71,6 @@ export function meta({ matches }: Route.MetaArgs) {
             name: app.name,
             description: app.description ?? `${app.name} by ACE`,
             applicationCategory: "MultimediaApplication",
-            operatingSystem: "Windows",
             brand: { "@type": "Brand", name: "ACE" },
             image: [abs(`/apps/${app.appId}/cover`)],
             ...(offers.length > 0 ? { offers } : {}),
@@ -95,6 +97,7 @@ function tierOrder(tier: ProductShape): number {
 
 export default function AppDetail() {
   const { app } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   const { addToCart, cart, inLibrary, hydrated } = useStore();
   const tiers = [...app.tiers].sort((a, b) => tierOrder(a) - tierOrder(b));
   const hasFree = tiers.some((t) => t.grantsTier === "free");
@@ -145,11 +148,15 @@ export default function AppDetail() {
             <Markdown source={app.description} className="mt-6 max-w-[68ch]" />
           ) : null}
           {app.tags.length > 0 && (
-            <div className="mt-6 flex flex-wrap items-center gap-1.5" aria-label="App tags">
+            <div
+              className="mt-6 flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="App tags"
+            >
               {app.tags.map((t) => (
-                <span key={t.id} className="chip cursor-default">
+                <Link key={t.id} to={`/apps?tag=${t.id}`} className="chip">
                   {t.name}
-                </span>
+                </Link>
               ))}
             </div>
           )}
@@ -159,10 +166,15 @@ export default function AppDetail() {
           {tiers.length > 0 ? (
             <div className="grid gap-4">
               {tiers.map((tier) => {
-                const tierName = tier.grantsTier === "pro" ? "Pro" : "Free";
+                const tierName =
+                  tier.grantsTier === "pro"
+                    ? "Pro"
+                    : tier.grantsTier === "free"
+                      ? "Free"
+                      : tier.title;
                 const features = tier.grantsTier === "pro" ? app.proFeatures : app.freeFeatures;
                 const owned = hydrated && inLibrary(tier.id);
-                const inCart = cart.includes(String(tier.id));
+                const inCart = hydrated && cart.includes(String(tier.id));
                 const lowerTitle = tier.title.trim().toLowerCase();
                 const lowerName = app.name.trim().toLowerCase();
                 const showTitle =
@@ -221,7 +233,11 @@ export default function AppDetail() {
                       )}
                     </div>
 
-                    {owned ? (
+                    {!hydrated ? (
+                      <button type="button" className="btn btn-accent mt-4 w-full" disabled>
+                        checking…
+                      </button>
+                    ) : owned ? (
                       <Link to="/library" className="btn btn-accent mt-4 w-full">
                         in your library — open
                       </Link>
@@ -233,7 +249,10 @@ export default function AppDetail() {
                       <button
                         type="button"
                         className="btn btn-accent mt-4 w-full"
-                        onClick={() => addToCart(String(tier.id))}
+                        onClick={() => {
+                          addToCart(String(tier.id));
+                          if (tier.grantsTier === "free") navigate("/checkout");
+                        }}
                       >
                         {tier.grantsTier === "free" ? "get free" : "add to cart"}
                       </button>
@@ -246,7 +265,7 @@ export default function AppDetail() {
             <div className="panel rounded-2xl px-6 py-12 text-center">
               <p className="font-display text-2xl font-bold text-ink">Not on sale yet.</p>
               <p className="mx-auto mt-2 max-w-[42ch] text-[14px] text-dim">
-                The Free and Pro versions of {app.name} are not published. Check back soon.
+                No tiers of {app.name} are published right now. Check back soon.
               </p>
             </div>
           )}

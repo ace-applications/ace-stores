@@ -20,11 +20,13 @@ const REQUIRED = [
 
 type Query = DesktopAuthorizeQuery;
 
+const BLOCKED_PROTOCOLS = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:"]);
+
 /** Plain-language message for a sign-in link that the API refused. The API's
  *  own text talks about client_id and redirect_uri, which buyers never see. */
 function startErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 404) {
+    if (err.status === 404 || err.status === 403) {
       return "This app is not available for sign-in right now. Open the sign-in from the app again.";
     }
     if (err.status === 400 && err.serverMessage?.includes("redirect_uri")) {
@@ -78,7 +80,22 @@ export default function Authorize() {
   const sendCode = (redirectUri: string, code: string, state: string, nonce?: string | null) => {
     // The SDK's loopback listener reads query parameters from the request line;
     // a fragment never reaches it. Native-app redirects are query-based too.
-    const target = new URL(redirectUri);
+    let target: URL;
+    try {
+      target = new URL(redirectUri);
+    } catch {
+      setError("This sign-in link has an invalid return address. Open the sign-in from the app again.");
+      setStage("error");
+      return;
+    }
+    const allowedScheme =
+      !BLOCKED_PROTOCOLS.has(target.protocol) &&
+      (target.protocol === "http:" || target.protocol === "https:" || redirectUri.includes(":/"));
+    if (!allowedScheme) {
+      setError("This sign-in link has an unsafe return address. Open the sign-in from the app again.");
+      setStage("error");
+      return;
+    }
     target.searchParams.set("code", code);
     target.searchParams.set("state", state);
     if (nonce) target.searchParams.set("nonce", nonce);

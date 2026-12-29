@@ -1,13 +1,13 @@
 import type { Route } from "./+types/admin.apps.new";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { AppEditor } from "../components/AppEditor";
-import { adminTags } from "../lib/admin-api";
+import { adminTags, type AdminTag } from "../lib/admin-api";
 
 export async function clientLoader() {
   try {
-    return { tags: await adminTags(), error: false } as const;
+    return { tags: await adminTags(), tagsError: false } as const;
   } catch {
-    return { tags: [], error: true } as const;
+    return { tags: [] as AdminTag[], tagsError: true } as const;
   }
 }
 
@@ -34,7 +34,7 @@ export function HydrateFallback() {
 }
 
 export default function AdminAppNew() {
-  const { tags, error } = useLoaderData<typeof clientLoader>();
+  const { tags, tagsError } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
   return (
     <>
@@ -54,18 +54,17 @@ export default function AdminAppNew() {
         Fill in the app details. You can add a cover, tags and its Free and Pro products after
         you create it.
       </p>
-      {error ? (
-        <p className="mt-6 flex flex-wrap items-center gap-3 text-danger">
-          Failed to load tags
+      {tagsError && (
+        <p className="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-dim" role="status">
+          Tags didn&apos;t load — you can still create the app and tag it later.
           <button type="button" className="btn btn-ghost" onClick={() => revalidator.revalidate()}>
-            Retry
+            Retry tags
           </button>
         </p>
-      ) : (
-        <div className="mt-6">
-          <AppEditor app={null} tags={tags} creating />
-        </div>
       )}
+      <div className="mt-6">
+        <AppEditor app={null} tags={tags} creating />
+      </div>
     </>
   );
 }

@@ -7,6 +7,7 @@ import {
   adminDeleteProduct,
   adminPresign,
   adminSetAppTags,
+  adminTags,
   adminUpdateApp,
   adminUpdateProduct,
   type AdminApp,
@@ -14,9 +15,9 @@ import {
   type AdminAppProduct,
   type AdminTag,
 } from "../lib/admin-api";
-import { friendlyError } from "../lib/errors";
+import { errorStatus, friendlyError } from "../lib/errors";
 import { featureKey, featureLabel } from "../lib/features";
-import { useToast } from "./admin-ux";
+import { useConfirm, useToast } from "./admin-ux";
 import { uploadToBucket } from "./ProductEditor";
 
 const lines = (text: string) =>
@@ -27,6 +28,59 @@ const lines = (text: string) =>
 
 /** Default callback for ACE desktop apps (see @ace/authorizer-sdk). */
 const DEFAULT_REDIRECT = "ace-auth://callback";
+const MAX_FEATURES = 50;
+const MAX_FEATURE_LEN = 100;
+const MAX_REDIRECTS = 20;
+const MAX_REDIRECT_LEN = 500;
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
+const ALLOWED_COVER_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const BLOCKED_REDIRECT_PROTOCOLS = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:"]);
+
+function featureError(rows: string[]): string | null {
+  if (rows.length > MAX_FEATURES) return `Keep to ${MAX_FEATURES} features or fewer (${rows.length} now).`;
+  const tooLong = rows.find((r) => r.length > MAX_FEATURE_LEN);
+  if (tooLong) return `Each line must be ${MAX_FEATURE_LEN} characters or fewer (${tooLong.length} now).`;
+  return null;
+}
+
+function redirectError(rows: string[]): string | null {
+  if (rows.length > MAX_REDIRECTS) return `Keep to ${MAX_REDIRECTS} redirects or fewer (${rows.length} now).`;
+  for (const row of rows) {
+    if (row.length > MAX_REDIRECT_LEN) return `Each redirect must be ${MAX_REDIRECT_LEN} characters or fewer (${row.length} now).`;
+    try {
+      const url = new URL(row);
+      if (BLOCKED_REDIRECT_PROTOCOLS.has(url.protocol)) return `Unsupported redirect scheme: ${url.protocol}`;
+      if (url.protocol !== "http:" && url.protocol !== "https:" && !row.includes(":/")) {
+        return `Invalid redirect URL: ${row}`;
+      }
+    } catch {
+      return `Invalid redirect URL: ${row}`;
+    }
+  }
+  return null;
+}
+
+interface AppBaseline {
+  name: string;
+  description: string;
+  freeFeatures: string;
+  proFeatures: string;
+  redirects: string;
+  graceHours: string;
+  status: "active" | "inactive";
+}
+
+function baselineFromApp(app: AdminApp | null): AppBaseline {
+  return {
+    name: app?.name ?? "",
+    description: app?.description ?? "",
+    freeFeatures: (app?.freeFeatures ?? []).join("\n"),
+    proFeatures: (app?.proFeatures ?? []).join("\n"),
+    redirects: (app?.allowedRedirects ?? [DEFAULT_REDIRECT]).join("\n"),
+    graceHours: String(app?.offlineGraceHours ?? 24),
+    status: app?.status ?? "active",
+  };
+}
 
 const H2 = "font-display text-xl font-bold tracking-[-0.01em] text-ink uppercase";
 const HINT = "mt-1 block text-[12.5px] leading-snug text-dim";
@@ -50,12 +104,18 @@ function FeatureField({
   action?: React.ReactNode;
 }) {
   const rows = lines(value);
+  const problem = featureError(rows);
   const shown = rows.slice(0, 6).map(featureLabel);
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <label className="label-caps" htmlFor={id}>
           {label}
+          {rows.length > 0 && (
+            <span className="ms-2 font-normal text-dim tnum">
+              {rows.length}/{MAX_FEATURES}
+            </span>
+          )}
         </label>
         {action}
       </div>
@@ -67,6 +127,11 @@ function FeatureField({
         placeholder={placeholder}
       />
       <span className={`${HINT} sm:min-h-[2.5em]`}>{hint}</span>
+      {problem && (
+        <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
+          {problem}
+        </p>
+      )}
       {rows.length > 0 && (
         <div className="mt-3 border-t border-hairline pt-3">
           <span className="label-caps text-dim">Buyers see</span>
@@ -116,30 +181,34 @@ export function AppEditor({
   const revalidator = useRevalidator();
   const navigate = useNavigate();
   const { show, toast } = useToast();
+  const { ask, dialog } = useConfirm();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [coverProgress, setCoverProgress] = useState<number | null>(null);
+  const [removingCover, setRemovingCover] = useState(false);
   const [savingTags, setSavingTags] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
 
+  const [baseline, setBaseline] = useState<AppBaseline>(() => baselineFromApp(app));
   const [appId, setAppId] = useState(app?.appId ?? "");
-  const [name, setName] = useState(app?.name ?? "");
-  const [description, setDescription] = useState(app?.description ?? "");
-  const [freeFeatures, setFreeFeatures] = useState((app?.freeFeatures ?? []).join("\n"));
-  const [proFeatures, setProFeatures] = useState((app?.proFeatures ?? []).join("\n"));
-  const [redirects, setRedirects] = useState(
-    (app?.allowedRedirects ?? [DEFAULT_REDIRECT]).join("\n"),
-  );
-  const [graceHours, setGraceHours] = useState(String(app?.offlineGraceHours ?? 24));
-  const [status, setStatus] = useState<"active" | "inactive">(app?.status ?? "active");
+  const [name, setName] = useState(baseline.name);
+  const [description, setDescription] = useState(baseline.description);
+  const [freeFeatures, setFreeFeatures] = useState(baseline.freeFeatures);
+  const [proFeatures, setProFeatures] = useState(baseline.proFeatures);
+  const [redirects, setRedirects] = useState(baseline.redirects);
+  const [graceHours, setGraceHours] = useState(baseline.graceHours);
+  const [status, setStatus] = useState<"active" | "inactive">(baseline.status);
 
+  const [localTags, setLocalTags] = useState<AdminTag[]>(tags);
   const [tagIds, setTagIds] = useState<number[]>(() => app?.tags.map((t) => t.id) ?? []);
   const [newTag, setNewTag] = useState("");
 
   // license product editor (free/pro) managed on this page
   const [licenseTier, setLicenseTier] = useState<"free" | "pro" | null>(null);
+  const [licenseBase, setLicenseBase] = useState({ title: "", price: "", published: false });
   const [licenseTitle, setLicenseTitle] = useState("");
   const [licensePrice, setLicensePrice] = useState("");
   const [licensePublished, setLicensePublished] = useState(false);
@@ -149,33 +218,34 @@ export function AppEditor({
   const [licenseError, setLicenseError] = useState<string | null>(null);
 
   const coverInput = useRef<HTMLInputElement>(null);
+  const promptedBlock = useRef(false);
   const coverKey = app?.thumbnailKey ?? null;
   const coverUrl = app?.thumbnailUrl ?? null;
 
   useEffect(() => {
-    if (app) {
-      setAppId(app.appId);
-      setName(app.name);
-      setDescription(app.description ?? "");
-      setFreeFeatures(app.freeFeatures.join("\n"));
-      setProFeatures(app.proFeatures.join("\n"));
-      setRedirects(app.allowedRedirects.join("\n"));
-      setGraceHours(String(app.offlineGraceHours));
-      setStatus(app.status);
-      setLicenseTier(null);
-      setLicenseError(null);
-    } else {
-      setAppId("");
-      setName("");
-      setDescription("");
-      setFreeFeatures("");
-      setProFeatures("");
-      setRedirects(DEFAULT_REDIRECT);
-      setGraceHours("24");
-      setStatus("active");
-      setLicenseTier(null);
-      setLicenseError(null);
-    }
+    setLocalTags((prev) => {
+      const merged = new Map(tags.map((t) => [t.id, t]));
+      for (const t of prev) if (!merged.has(t.id)) merged.set(t.id, t);
+      return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }, [tags]);
+
+  useEffect(() => {
+    const next = baselineFromApp(app);
+    setBaseline(next);
+    setAppId(app?.appId ?? "");
+    setName(next.name);
+    setDescription(next.description);
+    setFreeFeatures(next.freeFeatures);
+    setProFeatures(next.proFeatures);
+    setRedirects(next.redirects);
+    setGraceHours(next.graceHours);
+    setStatus(next.status);
+    setLicenseTier(null);
+    setLicenseError(null);
+    setError(null);
+    setCoverError(null);
+    setTagError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when switching rows
   }, [app?.id]);
 
@@ -186,67 +256,134 @@ export function AppEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by id + tag signature
   }, [app?.id, tagSig]);
 
+  const freeRows = lines(freeFeatures);
+  const proRows = lines(proFeatures);
+  const redirectRows = lines(redirects);
+  const freeErr = featureError(freeRows);
+  const proErr = featureError(proRows);
+  const redirectsErr = redirectError(redirectRows);
+
   const grace = Number(graceHours);
   const graceOk = Number.isInteger(grace) && grace >= 1 && grace <= 720;
   const idOk = creating ? /^[a-z0-9.-]{3,100}$/.test(appId.trim()) : true;
   const idInvalid = creating && appId.trim() !== "" && !idOk;
-  const saveable = name.trim() !== "" && idOk && graceOk;
+  const saveable =
+    name.trim() !== "" && idOk && graceOk && !freeErr && !proErr && !redirectsErr;
 
   const dirty =
     !creating &&
     app !== null &&
-    (name !== app.name ||
-      description !== (app.description ?? "") ||
-      freeFeatures !== app.freeFeatures.join("\n") ||
-      proFeatures !== app.proFeatures.join("\n") ||
-      redirects !== app.allowedRedirects.join("\n") ||
-      graceHours !== String(app.offlineGraceHours) ||
-      status !== app.status);
+    (name !== baseline.name ||
+      description !== baseline.description ||
+      freeFeatures !== baseline.freeFeatures ||
+      proFeatures !== baseline.proFeatures ||
+      redirects !== baseline.redirects ||
+      graceHours !== baseline.graceHours ||
+      status !== baseline.status);
 
-  const blocker = useBlocker(dirty);
+  const licenseDirty =
+    licenseTier !== null &&
+    (licenseTitle !== licenseBase.title ||
+      licensePrice !== licenseBase.price ||
+      licensePublished !== licenseBase.published);
+
+  const anyDirty = dirty || licenseDirty;
+  const blocker = useBlocker(anyDirty);
   useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    if (confirm("Unsaved changes — leave this app anyway?")) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+    if (blocker.state !== "blocked") {
+      promptedBlock.current = false;
+      return;
+    }
+    if (promptedBlock.current) return;
+    promptedBlock.current = true;
+    ask({
+      title: "Leave with unsaved changes?",
+      body: "Changes you haven't saved on this app will be lost.",
+      confirmLabel: "Leave anyway",
+      danger: true,
+      action: () => blocker.proceed(),
+      onCancel: () => blocker.reset(),
+    });
+  }, [blocker, ask]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!anyDirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener("beforeunload", warn);
     return () => removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [anyDirty]);
 
-  const freeRows = lines(freeFeatures);
-  const proKeys = new Set(lines(proFeatures).map(featureKey));
+  const proKeys = new Set(proRows.map(featureKey));
   const proMissing = freeRows.filter((row) => !proKeys.has(featureKey(row)));
 
   function addFreeToPro() {
     if (proMissing.length === 0) return;
-    setProFeatures([...lines(proFeatures), ...proMissing].join("\n"));
+    setProFeatures([...proRows, ...proMissing].join("\n"));
   }
 
   const productFor = (tier: "free" | "pro"): AdminAppProduct | undefined =>
     app?.products.find((p) => p.grantsTier === tier);
 
-  const licensePriceOk =
-    licensePrice.trim() !== "" &&
-    Number.isFinite(Number(licensePrice)) &&
-    Number(licensePrice) >= 0 &&
-    Number(licensePrice) <= 1e6;
+  const trimmedLicensePrice = licensePrice.trim();
+  const isIntPrice = /^\d+$/.test(trimmedLicensePrice);
+  const parsedLicensePrice = isIntPrice ? Number(trimmedLicensePrice) : NaN;
+  const licensePriceError =
+    licenseTier === "free"
+      ? null
+      : !isIntPrice
+        ? "Use a whole number in EGP (no decimals)."
+        : parsedLicensePrice > 1e6
+          ? "Price must be 1,000,000 EGP or less."
+          : licenseTier === "pro" && licensePublished && parsedLicensePrice <= 0
+            ? "Published Pro tier price must be greater than 0 EGP."
+            : null;
+  const licensePriceOk = licenseTier === "free" || licensePriceError === null;
 
-  function openLicense(tier: "free" | "pro") {
+  function loadLicense(tier: "free" | "pro") {
     const p = productFor(tier);
+    const next = {
+      title: p?.title ?? (app ? `${app.name} ${tier === "pro" ? "Pro" : "Free"}` : ""),
+      price: tier === "free" ? "0" : String(p?.price ?? 0),
+      published: p?.published ?? tier === "free",
+    };
     setLicenseTier(tier);
     setLicenseError(null);
-    setLicenseTitle(p?.title ?? (app ? `${app.name} ${tier === "pro" ? "Pro" : "Free"}` : ""));
-    setLicensePrice(String(p?.price ?? 0));
-    setLicensePublished(p?.published ?? true);
+    setLicenseBase(next);
+    setLicenseTitle(next.title);
+    setLicensePrice(next.price);
+    setLicensePublished(next.published);
+  }
+
+  function openLicense(tier: "free" | "pro") {
+    if (licenseDirty && licenseTier !== tier) {
+      ask({
+        title: "Discard unsaved license edits?",
+        body: "Switching tiers drops changes you haven't saved.",
+        confirmLabel: "Discard",
+        danger: true,
+        action: () => loadLicense(tier),
+      });
+      return;
+    }
+    loadLicense(tier);
   }
 
   function closeLicense() {
     if (licenseSaving) return;
-    setLicenseTier(null);
-    setLicenseError(null);
+    const clear = () => {
+      setLicenseTier(null);
+      setLicenseError(null);
+    };
+    if (licenseDirty) {
+      ask({
+        title: "Discard unsaved license edits?",
+        body: "Closing now drops changes you haven't saved.",
+        confirmLabel: "Discard",
+        danger: true,
+        action: clear,
+      });
+      return;
+    }
+    clear();
   }
 
   async function createLicense(tier: "free" | "pro") {
@@ -261,7 +398,11 @@ export function AppEditor({
         appId: app.appId,
         grantsTier: tier,
       });
-      show(`${tier === "pro" ? "Pro" : "Free"} license created`);
+      show(
+        tier === "pro"
+          ? "Pro draft created — set a price before publishing"
+          : "Free license created",
+      );
       revalidator.revalidate();
     } catch (err) {
       setLicenseError(friendlyError(err, "Couldn't create the license product."));
@@ -271,7 +412,7 @@ export function AppEditor({
   }
 
   async function saveLicense() {
-    if (!app || !licenseTier) return;
+    if (!app || !licenseTier || !licensePriceOk) return;
     const p = productFor(licenseTier);
     if (!p) return;
     setLicenseError(null);
@@ -279,7 +420,7 @@ export function AppEditor({
     try {
       await adminUpdateProduct(p.id, {
         title: licenseTitle.trim(),
-        price: Math.trunc(Number(licensePrice) || 0),
+        price: licenseTier === "free" ? 0 : parsedLicensePrice,
         published: licensePublished,
       });
       show("License saved");
@@ -292,33 +433,48 @@ export function AppEditor({
     }
   }
 
-  async function deleteLicense(p: AdminAppProduct) {
-    if (!confirm("Delete this license product? Orders that already bought it will block the delete.")) return;
-    setLicenseError(null);
-    setLicenseDeleting(p.id);
-    try {
-      await adminDeleteProduct(p.id);
-      if (licenseTier === p.grantsTier) setLicenseTier(null);
-      show("License deleted");
-      revalidator.revalidate();
-    } catch (err) {
-      setLicenseError(friendlyError(err, "Couldn't delete the license product."));
-    } finally {
-      setLicenseDeleting(null);
-    }
+  function deleteLicense(p: AdminAppProduct) {
+    ask({
+      title: `Delete "${p.title}"?`,
+      body: "Orders that already bought it will block the delete. Existing licenses stay active and are not revoked.",
+      confirmLabel: "Delete license",
+      danger: true,
+      action: () => {
+        setLicenseError(null);
+        setLicenseDeleting(p.id);
+        void (async () => {
+          try {
+            await adminDeleteProduct(p.id);
+            if (licenseTier === p.grantsTier) setLicenseTier(null);
+            show("License deleted");
+            revalidator.revalidate();
+          } catch (err) {
+            setLicenseError(friendlyError(err, "Couldn't delete the license product."));
+          } finally {
+            setLicenseDeleting(null);
+          }
+        })();
+      },
+    });
   }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (!saveable) return;
-    setError(null);
-    const body: AdminAppBody = {
+  async function commitSave() {
+    const normalized: AppBaseline = {
       name: name.trim(),
-      description: description.trim() || null,
-      freeFeatures: freeRows,
-      proFeatures: lines(proFeatures),
-      allowedRedirects: lines(redirects),
+      description: description.trim(),
+      freeFeatures: freeRows.join("\n"),
+      proFeatures: proRows.join("\n"),
+      redirects: redirectRows.join("\n"),
+      graceHours: String(grace),
       status,
+    };
+    const body: AdminAppBody = {
+      name: normalized.name,
+      description: normalized.description || null,
+      freeFeatures: freeRows,
+      proFeatures: proRows,
+      allowedRedirects: redirectRows,
+      status: normalized.status,
       offlineGraceHours: grace,
     };
     if (creating) {
@@ -335,6 +491,14 @@ export function AppEditor({
     setSaving(true);
     try {
       await adminUpdateApp(app!.id, body);
+      setName(normalized.name);
+      setDescription(normalized.description);
+      setFreeFeatures(normalized.freeFeatures);
+      setProFeatures(normalized.proFeatures);
+      setRedirects(normalized.redirects);
+      setGraceHours(normalized.graceHours);
+      setStatus(normalized.status);
+      setBaseline(normalized);
       show("Saved");
       revalidator.revalidate();
     } catch (err) {
@@ -344,17 +508,43 @@ export function AppEditor({
     }
   }
 
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!saveable) return;
+    setError(null);
+    if (!creating && app?.status === "active" && status === "inactive") {
+      ask({
+        title: `Deactivate ${app.name}?`,
+        body: "It will be hidden from Apps, and sign-in, license verification, and device activation will stop for all buyers.",
+        confirmLabel: "Deactivate app",
+        danger: true,
+        action: () => void commitSave(),
+      });
+      return;
+    }
+    void commitSave();
+  }
+
   function uploadCover(f: File) {
     setCoverError(null);
+    if (!ALLOWED_COVER_TYPES.has(f.type)) {
+      setCoverError("Use a PNG, JPEG, or WebP image.");
+      return;
+    }
+    if (f.size > MAX_COVER_BYTES) {
+      setCoverError("Cover image must be 5 MB or smaller.");
+      return;
+    }
     setUploading(true);
+    setCoverProgress(0);
     void (async () => {
       try {
         const pres = await adminPresign({
           kind: "thumbnail",
           fileName: f.name,
-          contentType: f.type || "image/png",
+          contentType: f.type,
         });
-        await uploadToBucket(pres.uploadUrl, f, pres.contentType, () => {});
+        await uploadToBucket(pres.uploadUrl, f, pres.contentType, setCoverProgress);
         await adminUpdateApp(app!.id, { thumbnailKey: pres.key });
         show("Cover updated");
         revalidator.revalidate();
@@ -362,6 +552,24 @@ export function AppEditor({
         setCoverError(friendlyError(err, "Cover upload failed. Nothing changed — try again."));
       } finally {
         setUploading(false);
+        setCoverProgress(null);
+      }
+    })();
+  }
+
+  function removeCover() {
+    if (!app || !coverKey || removingCover) return;
+    setCoverError(null);
+    setRemovingCover(true);
+    void (async () => {
+      try {
+        await adminUpdateApp(app.id, { thumbnailKey: null });
+        show("Cover removed");
+        revalidator.revalidate();
+      } catch (err) {
+        setCoverError(friendlyError(err, "Couldn't remove the cover. Try again."));
+      } finally {
+        setRemovingCover(false);
       }
     })();
   }
@@ -393,16 +601,41 @@ export function AppEditor({
     setTagError(null);
     setAddingTag(true);
     void (async () => {
+      const prev = tagIds;
+      let createdTag: AdminTag | null = null;
       try {
-        const tag = await adminCreateTag({ name: n });
-        const next = [...tagIds, tag.id];
+        let tag: AdminTag | undefined;
+        try {
+          tag = await adminCreateTag({ name: n });
+          createdTag = tag;
+          setLocalTags((list) =>
+            list.some((t) => t.id === tag!.id)
+              ? list
+              : [...list, tag!].sort((a, b) => a.name.localeCompare(b.name)),
+          );
+        } catch (err) {
+          if (errorStatus(err) !== 409) throw err;
+          // Already exists: resolve it so retries attach instead of dead-ending
+          const fresh = await adminTags().catch(() => localTags);
+          setLocalTags(fresh);
+          tag = fresh.find((t) => t.name.toLowerCase() === n.toLowerCase());
+          if (!tag) throw err;
+        }
+        const next = prev.includes(tag.id) ? prev : [...prev, tag.id];
         setTagIds(next);
         await adminSetAppTags(app!.id, next);
         setNewTag("");
-        show(`Tagged "${n}"`);
+        show(`Tagged "${tag.name}"`);
         revalidator.revalidate();
       } catch (err) {
-        setTagError(friendlyError(err, "That tag didn't save. Try again."));
+        if (createdTag) {
+          setTagIds(prev);
+          setNewTag("");
+          setTagError("Tag created, but attaching failed — click it above to retry.");
+          revalidator.revalidate();
+        } else {
+          setTagError(friendlyError(err, "That tag didn't save. Try again."));
+        }
       } finally {
         setAddingTag(false);
       }
@@ -412,6 +645,7 @@ export function AppEditor({
   return (
     <>
       {toast}
+      {dialog}
       <div className={creating ? "max-w-2xl" : "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"}>
         <form onSubmit={(e) => void save(e)} className="min-w-0 space-y-6">
           <section className="panel rounded-2xl p-6">
@@ -444,10 +678,10 @@ export function AppEditor({
                     </button>
                   ))}
                 </div>
-                <span className={`${HINT} max-w-[30ch]`}>
+                <span className={`${HINT} max-w-[34ch]`}>
                   {status === "active"
-                    ? "Shown in Apps. Buyers can sign in."
-                    : "Hidden from Apps. Sign-in is blocked."}
+                    ? "Shown in Apps. Buyers can sign in, activate devices, and verify licenses."
+                    : "Hidden from Apps. Sign-in, verification, and device activation stop for all buyers."}
                 </span>
               </div>
             </div>
@@ -563,6 +797,11 @@ export function AppEditor({
               <div className="min-w-0">
                 <label className="label-caps" htmlFor="app-redirects">
                   Allowed redirects
+                  {redirectRows.length > 0 && (
+                    <span className="ms-2 font-normal text-dim tnum">
+                      {redirectRows.length}/{MAX_REDIRECTS}
+                    </span>
+                  )}
                 </label>
                 <textarea
                   id="app-redirects"
@@ -575,8 +814,13 @@ export function AppEditor({
                   Where the store sends the buyer after sign-in. The store refuses any other
                   address, so sign-in codes stay safe. ACE apps use ace-auth://callback — keep
                   that line unless your app uses a different one. One per line. Local test
-                  callbacks on http://127.0.0.1 always work.
+                  callbacks on http://127.0.0.1:&lt;port&gt; always work.
                 </span>
+                {redirectsErr && (
+                  <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
+                    {redirectsErr}
+                  </p>
+                )}
               </div>
               <div className="min-w-0">
                 <label className="label-caps" htmlFor="app-grace">
@@ -722,12 +966,22 @@ export function AppEditor({
                                 id={`lic-price-${tier}`}
                                 className="field mt-2 tnum"
                                 type="number"
-                                min={0}
+                                step={1}
+                                min={tier === "pro" && licensePublished ? 1 : 0}
                                 max={1e6}
-                                value={licensePrice}
+                                value={tier === "free" ? "0" : licensePrice}
+                                readOnly={tier === "free"}
+                                disabled={tier === "free"}
                                 onChange={(e) => setLicensePrice(e.target.value)}
                                 required
                               />
+                              {tier === "free" ? (
+                                <span className={HINT}>Free tier price is always 0 EGP.</span>
+                              ) : licensePriceError ? (
+                                <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
+                                  {licensePriceError}
+                                </p>
+                              ) : null}
                             </div>
                             <div>
                               <span className="label-caps">Status</span>
@@ -818,14 +1072,42 @@ export function AppEditor({
                   <button
                     type="button"
                     className={`btn ${coverKey ? "btn-ghost" : "btn-primary"}`}
-                    disabled={uploading}
+                    disabled={uploading || removingCover}
                     data-busy={uploading || undefined}
                     onClick={() => coverInput.current?.click()}
                   >
                     {uploading ? "Uploading…" : coverKey ? "Replace cover" : "Upload cover"}
                   </button>
-                  <span className="label-caps text-dim">png · jpg · webp</span>
+                  {coverKey && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={uploading || removingCover}
+                      data-busy={removingCover || undefined}
+                      onClick={() => removeCover()}
+                    >
+                      {removingCover ? "Removing…" : "Remove cover"}
+                    </button>
+                  )}
+                  <span className="label-caps text-dim">png · jpg · webp · max 5 MB</span>
                 </div>
+                {uploading && (
+                  <div
+                    className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-panel2"
+                    role="progressbar"
+                    aria-label="Uploading cover image"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={coverProgress ?? undefined}
+                  >
+                    <div
+                      className={`h-full rounded-full bg-accent${coverProgress === null ? " animate-pulse" : " transition-[width] duration-150"}`}
+                      style={{
+                        width: coverProgress !== null ? `${Math.max(2, Math.min(100, coverProgress))}%` : "35%",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
               {coverError && (
                 <p className="mt-4 text-[13px] text-danger" role="alert">
@@ -847,7 +1129,7 @@ export function AppEditor({
                 .
               </p>
               <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
-                {tags.map((t) => {
+                {localTags.map((t) => {
                   const on = tagIds.includes(t.id);
                   return (
                     <label key={t.id} className="chip cursor-pointer" data-on={on}>
@@ -862,7 +1144,7 @@ export function AppEditor({
                     </label>
                   );
                 })}
-                {tags.length === 0 && (
+                {localTags.length === 0 && (
                   <span className="label-caps text-dim">no tags yet — create one below</span>
                 )}
               </div>

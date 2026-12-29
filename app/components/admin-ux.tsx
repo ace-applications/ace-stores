@@ -10,16 +10,21 @@ export interface ConfirmAsk {
   confirmLabel?: string;
   danger?: boolean;
   action: () => void;
+  onCancel?: () => void;
 }
 
 export function useConfirm() {
   const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  const confirmedRef = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (ask && !dialog.open) dialog.showModal();
+    if (ask && !dialog.open) {
+      confirmedRef.current = false;
+      dialog.showModal();
+    }
     if (!ask && dialog.open) dialog.close();
   }, [ask]);
 
@@ -27,8 +32,10 @@ export function useConfirm() {
   const settle = useCallback(
     (ok: boolean) => {
       const current = ask;
+      confirmedRef.current = ok;
       setAsk(null);
-      if (ok && current) current.action();
+      if (ok) current?.action();
+      else current?.onCancel?.();
     },
     [ask],
   );
@@ -38,7 +45,13 @@ export function useConfirm() {
     dialog: (
       <dialog
         ref={ref}
-        onClose={() => setAsk(null)}
+        onClose={() => {
+          const current = ask;
+          const wasConfirmed = confirmedRef.current;
+          confirmedRef.current = false;
+          setAsk(null);
+          if (!wasConfirmed) current?.onCancel?.();
+        }}
         className="panel panel-raised fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-[26rem] rounded-2xl p-6 text-ink backdrop:bg-black/60"
         aria-labelledby="confirm-title"
       >

@@ -2,11 +2,15 @@ import type { Route } from "./+types/admin.apps.$id";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import { AppEditor } from "../components/AppEditor";
 import { adminApp, adminTags } from "../lib/admin-api";
+import { errorStatus } from "../lib/errors";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   try {
     const [app, tags] = await Promise.all([
-      adminApp(params.id).catch(() => null),
+      adminApp(params.id).catch((err) => {
+        if (errorStatus(err) === 404) return null;
+        throw err;
+      }),
       adminTags().catch(() => []),
     ]);
     return { app, tags, error: false } as const;

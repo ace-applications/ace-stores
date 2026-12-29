@@ -11,6 +11,7 @@ import {
   type OrderShape,
 } from "../lib/api";
 import { useStore } from "../lib/store";
+import { friendlyError } from "../lib/errors";
 import { CoverArt } from "../components/CoverArt";
 import { Markdown } from "../components/Markdown";
 import { OrderLine } from "../components/OrderLine";
@@ -50,6 +51,7 @@ export default function Checkout() {
   const items = store.cart
     .map((id) => packs.find((p) => p.id === id))
     .filter((p): p is Pack => Boolean(p));
+  const ownedLicenses = items.filter((p) => Boolean(p.appId) && store.inLibrary(p.productId));
   const total = items.reduce((sum, p) => sum + p.price, 0);
   const email = session?.user?.email ?? "";
   const hasApps = items.some((p) => Boolean(p.appId));
@@ -204,10 +206,12 @@ export default function Checkout() {
                     {p.name}
                   </Link>
                   <div className="label-caps mt-0.5 truncate">
-                    {p.appId
-                      ? "app license — activates in the app"
-                      : [p.formats.join(" · "), p.size].filter(Boolean).join(" · ") ||
-                        "file list pending"}
+                    {p.appId && store.inLibrary(p.productId)
+                      ? "already owned — remove to continue"
+                      : p.appId
+                        ? "app license — activates in the app"
+                        : [p.formats.join(" · "), p.size].filter(Boolean).join(" · ") ||
+                          "file list pending"}
                   </div>
                 </div>
               </div>
@@ -234,8 +238,20 @@ export default function Checkout() {
           </li>
         </ul>
 
+        {ownedLicenses.length > 0 && (
+          <p className="mt-4 text-[13px] text-danger" role="alert">
+            Remove {ownedLicenses.length === 1 ? "the license" : "the licenses"} you already own
+            before checking out.
+          </p>
+        )}
+
         <div className="mt-8 flex flex-wrap gap-3">
-          <button type="button" className="btn btn-accent" onClick={() => setStep("details")}>
+          <button
+            type="button"
+            className="btn btn-accent"
+            disabled={ownedLicenses.length > 0}
+            onClick={() => setStep("details")}
+          >
             continue to details
           </button>
           <Link to="/catalog" className="btn btn-ghost">
@@ -320,7 +336,7 @@ export default function Checkout() {
       setError(
         err instanceof CheckoutError
           ? err.message
-          : "Something went wrong placing your order. Your cart is safe — try again.",
+          : friendlyError(err, "Something went wrong placing your order. Your cart is safe — try again."),
       );
     } finally {
       setBusy(false);
