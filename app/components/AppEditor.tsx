@@ -650,20 +650,12 @@ export function AppEditor({
         <form onSubmit={(e) => void save(e)} className="min-w-0 space-y-6">
           <section className="panel rounded-2xl p-6">
             <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-              <div className="min-w-0">
-                <h2 className={H2}>Details</h2>
-                <p className="mt-1 text-[13px] leading-snug text-dim">
-                  Shown on the Apps page and the app page.
-                </p>
-              </div>
+              <h2 className={H2}>Details</h2>
               <div>
-                <span className="label-caps block" id="app-status-label">
-                  Status
-                </span>
                 <div
-                  className="mt-2 flex flex-wrap gap-2"
+                  className="flex flex-wrap gap-2"
                   role="group"
-                  aria-labelledby="app-status-label"
+                  aria-label="App status"
                 >
                   {(["active", "inactive"] as const).map((s) => (
                     <button
@@ -674,14 +666,14 @@ export function AppEditor({
                       aria-pressed={status === s}
                       onClick={() => setStatus(s)}
                     >
-                      {s === "active" ? "Active — live in Apps" : "Inactive — hidden"}
+                      {s === "active" ? "Active" : "Inactive"}
                     </button>
                   ))}
                 </div>
-                <span className={`${HINT} max-w-[34ch]`}>
+                <span className={`${HINT} max-w-[32ch]`}>
                   {status === "active"
-                    ? "Shown in Apps. Buyers can sign in, activate devices, and verify licenses."
-                    : "Hidden from Apps. Sign-in, verification, and device activation stop for all buyers."}
+                    ? "Live on Apps."
+                    : "Hidden — blocks sign-in, verification, and activation for all buyers."}
                 </span>
               </div>
             </div>
@@ -724,9 +716,9 @@ export function AppEditor({
                   >
                     {creating
                       ? idInvalid
-                        ? "Use 3 to 100 lowercase letters, digits, dots, or dashes."
-                        : "The app and its products use this id. You can't change it later."
-                      : "Fixed — the app and its products use this id."}
+                        ? "3–100 lowercase letters, digits, dots, or dashes."
+                        : "Permanent id — can't change later."
+                      : "Fixed id."}
                   </span>
                 </div>
               </div>
@@ -743,17 +735,15 @@ export function AppEditor({
                   maxLength={5000}
                   placeholder="What the app does"
                 />
-                <span className={HINT}>Shown on the app page. Markdown is allowed.</span>
+                <span className={HINT}>Supports Markdown.</span>
               </div>
             </div>
           </section>
 
           <section className="panel rounded-2xl p-6">
             <h2 className={H2}>Features</h2>
-            <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-dim">
-              The feature lists on the Free and Pro cards in the store. Write one feature per
-              line. The store shows the text before “|”. The app checks the key after “|”. A key
-              alone also works: peak_normalization shows as “Peak normalization”.
+            <p className="mt-1 max-w-[65ch] text-[13px] leading-snug text-dim">
+              One per line. Optional key: <span className="text-ink">Label | feature_key</span>
             </p>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <FeatureField
@@ -762,7 +752,7 @@ export function AppEditor({
                 value={freeFeatures}
                 onChange={setFreeFeatures}
                 placeholder={"Peak normalising | peak_normalization\nbroadcast_presets"}
-                hint="List what the Free plan includes."
+                hint="Included on Free."
               />
               <FeatureField
                 id="app-pro"
@@ -770,7 +760,7 @@ export function AppEditor({
                 value={proFeatures}
                 onChange={setProFeatures}
                 placeholder={"Auto gain | auto_gain\npro.automation"}
-                hint="List every Free feature here too, so Pro buyers keep them."
+                hint="Include Free items so Pro keeps them."
                 action={
                   freeRows.length > 0 && (
                     <button
@@ -779,7 +769,7 @@ export function AppEditor({
                       disabled={proMissing.length === 0}
                       className="text-[12px] font-semibold text-ink underline underline-offset-4 hover:text-accent-text disabled:text-dim disabled:no-underline"
                     >
-                      {proMissing.length === 0 ? "Free features included" : "Copy Free features"}
+                      {proMissing.length === 0 ? "Free included" : "Copy Free"}
                     </button>
                   )
                 }
@@ -787,13 +777,35 @@ export function AppEditor({
             </div>
           </section>
 
-          <section className="panel rounded-2xl p-6">
-            <h2 className={H2}>Desktop sign-in</h2>
-            <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-dim">
-              How the app signs a buyer in through the store. Set this once when you create the
-              app.
-            </p>
-            <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          <details
+            className="panel group rounded-2xl p-6"
+            open={Boolean(redirectsErr) || !graceOk || undefined}
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 select-none">
+              <div className="min-w-0">
+                <h2 className={H2}>Advanced sign-in settings</h2>
+                <p className="mt-1 truncate text-[12.5px] text-dim tnum">
+                  {redirectRows.length} redirect{redirectRows.length === 1 ? "" : "s"} · {graceOk ? `${grace}h` : "invalid"} offline grace
+                </p>
+              </div>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                className="shrink-0 text-dim transition-transform group-open:rotate-90"
+                aria-hidden
+              >
+                <path
+                  d="M6 3.5 10.5 8 6 12.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </summary>
+            <div className="mt-5 grid gap-4 border-t border-hairline pt-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
               <div className="min-w-0">
                 <label className="label-caps" htmlFor="app-redirects">
                   Allowed redirects
@@ -811,10 +823,7 @@ export function AppEditor({
                   placeholder={DEFAULT_REDIRECT}
                 />
                 <span className={HINT}>
-                  Where the store sends the buyer after sign-in. The store refuses any other
-                  address, so sign-in codes stay safe. ACE apps use ace-auth://callback — keep
-                  that line unless your app uses a different one. One per line. Local test
-                  callbacks on http://127.0.0.1:&lt;port&gt; always work.
+                  One per line. Keep ace-auth://callback for ACE apps. http://127.0.0.1:&lt;port&gt; always works.
                 </span>
                 {redirectsErr && (
                   <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
@@ -835,10 +844,7 @@ export function AppEditor({
                   value={graceHours}
                   onChange={(e) => setGraceHours(e.target.value)}
                 />
-                <span className={HINT}>
-                  How long a licence works without internet before the app must check again.
-                  1–720, default 24.
-                </span>
+                <span className={HINT}>1–720, default 24.</span>
                 {!graceOk && (
                   <p className="mt-2 text-[12.5px] text-danger" role="alert">
                     Use a whole number from 1 to 720.
@@ -846,7 +852,7 @@ export function AppEditor({
                 )}
               </div>
             </div>
-          </section>
+          </details>
 
           {error && (
             <p className="text-[13px] text-danger" role="alert">
@@ -863,17 +869,106 @@ export function AppEditor({
               {creating ? (saving ? "Creating…" : "Create app") : saving ? "Saving…" : "Save changes"}
             </button>
             {dirty && <span className="label-caps text-dim">unsaved changes</span>}
+            {creating && (
+              <span className="text-[12.5px] text-dim">
+                Upload the thumbnail and add Free/Pro tiers on the next step.
+              </span>
+            )}
           </div>
         </form>
 
         {!creating && app && (
           <aside className="min-w-0 space-y-6">
             <section className="panel rounded-2xl p-6">
-              <h2 className={H2}>License products</h2>
+              <h2 className={H2}>Thumbnail</h2>
               <p className="mt-1 text-[13px] leading-snug text-dim">
-                The Free and Pro cards on the app page come from these products. Add, edit, or
-                delete them here. Other asset details (files, preview, cover) live in the full
-                editor.
+                Square PNG, JPG, or WebP (max 5 MB).
+              </p>
+              <div className="mt-4">
+                <input
+                  ref={coverInput}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) uploadCover(f);
+                    e.target.value = "";
+                  }}
+                />
+                {coverUrl ? (
+                  <img
+                    src={coverUrl}
+                    alt={`Thumbnail for ${app.name}`}
+                    className="aspect-square w-full rounded-xl border border-hairline object-cover"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => coverInput.current?.click()}
+                    className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-hairline text-dim transition-colors hover:border-ink hover:text-ink disabled:opacity-50"
+                    aria-label="Upload app thumbnail"
+                  >
+                    <svg width="24" height="24" viewBox="0 0 20 20" fill="none" aria-hidden>
+                      <rect x="3" y="4" width="14" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                      <circle cx="7.5" cy="8.5" r="1.4" stroke="currentColor" strokeWidth="1.2" />
+                      <path d="m4.5 14 4-4 2.5 2.5 2-2 2.5 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span className="label-caps">upload thumbnail</span>
+                  </button>
+                )}
+                {coverKey && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={uploading || removingCover}
+                      data-busy={uploading || undefined}
+                      onClick={() => coverInput.current?.click()}
+                    >
+                      {uploading ? "Uploading…" : "Replace"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={uploading || removingCover}
+                      data-busy={removingCover || undefined}
+                      onClick={() => removeCover()}
+                    >
+                      {removingCover ? "Removing…" : "Remove"}
+                    </button>
+                  </div>
+                )}
+                {uploading && (
+                  <div
+                    className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-panel2"
+                    role="progressbar"
+                    aria-label="Uploading thumbnail"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={coverProgress ?? undefined}
+                  >
+                    <div
+                      className={`h-full rounded-full bg-accent${coverProgress === null ? " animate-pulse" : " transition-[width] duration-150"}`}
+                      style={{
+                        width: coverProgress !== null ? `${Math.max(2, Math.min(100, coverProgress))}%` : "35%",
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {coverError && (
+                <p className="mt-3 text-[13px] text-danger" role="alert">
+                  {coverError}
+                </p>
+              )}
+            </section>
+
+            <section className="panel rounded-2xl p-6">
+              <h2 className={H2}>Tiers &amp; pricing</h2>
+              <p className="mt-1 text-[13px] leading-snug text-dim">
+                Free and Pro cards shown on the app page.
               </p>
               {licenseError && (
                 <p className="mt-3 text-[13px] text-danger" role="alert">
@@ -899,7 +994,7 @@ export function AppEditor({
                             data-busy={licenseCreating === tier || undefined}
                             onClick={() => void createLicense(tier)}
                           >
-                            {licenseCreating === tier ? "Creating…" : `Add ${tier} license`}
+                            {licenseCreating === tier ? "Creating…" : `Add ${tier}`}
                           </button>
                         )}
                       </div>
@@ -922,7 +1017,7 @@ export function AppEditor({
                               to={`/admin/products/${product.id}`}
                               className="btn btn-ghost"
                             >
-                              Full editor
+                              Files &amp; details
                             </Link>
                             <button
                               type="button"
@@ -957,7 +1052,7 @@ export function AppEditor({
                               maxLength={200}
                             />
                           </div>
-                          <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-3">
                             <div>
                               <label className="label-caps" htmlFor={`lic-price-${tier}`}>
                                 Price (EGP)
@@ -976,7 +1071,7 @@ export function AppEditor({
                                 required
                               />
                               {tier === "free" ? (
-                                <span className={HINT}>Free tier price is always 0 EGP.</span>
+                                <span className={HINT}>Always 0 EGP.</span>
                               ) : licensePriceError ? (
                                 <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
                                   {licensePriceError}
@@ -1014,7 +1109,7 @@ export function AppEditor({
                               disabled={licenseSaving || !licenseTitle.trim() || !licensePriceOk}
                               data-busy={licenseSaving || undefined}
                             >
-                              {licenseSaving ? "Saving…" : "Save license"}
+                              {licenseSaving ? "Saving…" : "Save tier"}
                             </button>
                             <button
                               type="button"
@@ -1034,100 +1129,15 @@ export function AppEditor({
             </section>
 
             <section className="panel rounded-2xl p-6">
-              <h2 className={H2}>Cover</h2>
-              <p className="mt-1 text-[13px] leading-snug text-dim">
-                Shown on the Apps list and the app page. Square images work best.
-              </p>
-              <div className="mt-4">
-                {coverUrl ? (
-                  <img
-                    src={coverUrl}
-                    alt={`Cover art for ${app.name}`}
-                    className="aspect-square w-full rounded-xl border border-hairline object-cover"
-                  />
-                ) : (
-                  <div
-                    className="flex aspect-square w-full items-center justify-center rounded-xl border border-hairline"
-                    aria-hidden
-                  >
-                    <svg width="24" height="24" viewBox="0 0 20 20" fill="none" className="text-dim">
-                      <rect x="3" y="4" width="14" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
-                      <circle cx="7.5" cy="8.5" r="1.4" stroke="currentColor" strokeWidth="1.2" />
-                      <path d="m4.5 14 4-4 2.5 2.5 2-2 2.5 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                )}
-                <input
-                  ref={coverInput}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) uploadCover(f);
-                    e.target.value = "";
-                  }}
-                />
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={`btn ${coverKey ? "btn-ghost" : "btn-primary"}`}
-                    disabled={uploading || removingCover}
-                    data-busy={uploading || undefined}
-                    onClick={() => coverInput.current?.click()}
-                  >
-                    {uploading ? "Uploading…" : coverKey ? "Replace cover" : "Upload cover"}
-                  </button>
-                  {coverKey && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={uploading || removingCover}
-                      data-busy={removingCover || undefined}
-                      onClick={() => removeCover()}
-                    >
-                      {removingCover ? "Removing…" : "Remove cover"}
-                    </button>
-                  )}
-                  <span className="label-caps text-dim">png · jpg · webp · max 5 MB</span>
-                </div>
-                {uploading && (
-                  <div
-                    className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-panel2"
-                    role="progressbar"
-                    aria-label="Uploading cover image"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={coverProgress ?? undefined}
-                  >
-                    <div
-                      className={`h-full rounded-full bg-accent${coverProgress === null ? " animate-pulse" : " transition-[width] duration-150"}`}
-                      style={{
-                        width: coverProgress !== null ? `${Math.max(2, Math.min(100, coverProgress))}%` : "35%",
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-              {coverError && (
-                <p className="mt-4 text-[13px] text-danger" role="alert">
-                  {coverError}
-                </p>
-              )}
-            </section>
-
-            <section className="panel rounded-2xl p-6">
-              <h2 className={H2}>Tags</h2>
-              <p className="mt-1 text-[13px] leading-snug text-dim">
-                Filter chips on the Apps page only — never in Assets. Rename or delete tags in{" "}
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className={H2}>Tags</h2>
                 <Link
                   to="/admin/tags"
-                  className="text-ink underline underline-offset-4 hover:text-accent-text"
+                  className="text-[12px] text-dim underline underline-offset-4 hover:text-accent-text"
                 >
-                  Tags
+                  Manage
                 </Link>
-                .
-              </p>
+              </div>
               <div className="mt-4 flex flex-wrap gap-2" aria-busy={savingTags || undefined}>
                 {localTags.map((t) => {
                   const on = tagIds.includes(t.id);

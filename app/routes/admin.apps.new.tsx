@@ -51,8 +51,7 @@ export default function AdminAppNew() {
         New app
       </h1>
       <p className="mt-2 text-dim">
-        Fill in the app details. You can add a cover, tags and its Free and Pro products after
-        you create it.
+        Set the name and id first. Upload the thumbnail and add Free/Pro tiers right after.
       </p>
       {tagsError && (
         <p className="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-dim" role="status">

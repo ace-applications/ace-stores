@@ -70,7 +70,7 @@ export default function AdminAppsIndex() {
         <div className="panel mt-6 rounded-2xl p-6">
           <p className="text-dim">No apps yet.</p>
           <p className="label-caps mt-2">
-            create one with “new app”, then link its free and pro products from the asset editor
+            create one with “new app”, then add its thumbnail and free/pro tiers on the app page
           </p>
         </div>
       ) : (

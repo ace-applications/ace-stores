@@ -50,18 +50,26 @@ export function HydrateFallback() {
 export default function AdminProductEdit() {
   const { product, tags, apps, error } = useLoaderData<typeof clientLoader>();
   const revalidator = useRevalidator();
+  const linkedApp = product?.appId ? apps.find((a) => a.appId === product.appId) : undefined;
   return (
     <>
-      <Link to="/admin/products" className="mb-3 inline-flex items-center gap-1 font-chrome text-[12.5px] font-bold tracking-[0.08em] text-dim uppercase transition-colors hover:text-ink">
+      <Link
+        to={linkedApp ? `/admin/apps/${linkedApp.id}` : "/admin/products"}
+        className="mb-3 inline-flex items-center gap-1 font-chrome text-[12.5px] font-bold tracking-[0.08em] text-dim uppercase transition-colors hover:text-ink"
+      >
         <svg aria-hidden width="14" height="14" viewBox="0 0 16 16">
           <path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        Assets
+        {linkedApp ? linkedApp.name : "Assets"}
       </Link>
       {!error && product ? (
         <>
           <h1 className="font-display text-3xl font-extrabold tracking-[-0.02em] text-ink uppercase">{product.title}</h1>
-          <p className="mt-2 text-dim">Asset #{product.id}</p>
+          <p className="mt-2 text-dim">
+            {linkedApp
+              ? `App tier · ${linkedApp.name} · ${product.grantsTier === "pro" ? "Pro" : "Free"}`
+              : `Asset #${product.id}`}
+          </p>
           <div className="mt-6">
             <ProductEditor product={product} tags={tags} apps={apps} creating={false} />
           </div>
