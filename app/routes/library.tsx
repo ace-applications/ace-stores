@@ -3,6 +3,7 @@ import { Link, useLoaderData, useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { formatDate, formatDay, formatPrice, ORDER_STATUS_LABEL, type Pack } from "../data/products";
 import { authClient, fetchShopPacks, fetchTags, settings, type OrderShape } from "../lib/api";
+import { curatedTagIds, selectedStorefrontTag } from "../lib/storefront-tags";
 import { ORDERS_PAGE, useStore } from "../lib/store";
 import { OrderLine } from "../components/OrderLine";
 import { RowsSkeleton } from "../components/Pending";
@@ -15,10 +16,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     settings(request).catch(() => ({}) as { storefront_tags?: string }),
     fetchTags(request).catch(() => []),
   ]);
-  const chosenIds = (s.storefront_tags ?? "")
-    .split(",")
-    .map(Number)
-    .filter((n) => Number.isInteger(n) && n > 0);
+  const chosenIds = curatedTagIds(s.storefront_tags);
   const nameById = new Map(allTags.map((t) => [t.id, t.name]));
   const filterTags = chosenIds.flatMap((id) => {
     const name = nameById.get(id);
@@ -183,10 +181,10 @@ export default function Library() {
 
   // storefront tag chips: chosen in admin settings; filtering happens on the
   // owned items, so an order with no matching pack drops out of the shelf
-  const tagParam = searchParams.get("tag");
-  const requestedTag = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : null;
-  const selectedTag =
-    requestedTag !== null && filterTags.some((t) => t.id === requestedTag) ? requestedTag : null;
+  const selectedTag = selectedStorefrontTag(
+    searchParams.get("tag"),
+    filterTags.map((t) => t.id),
+  );
   const setTag = (value: string | null) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set("tag", value);
@@ -201,8 +199,7 @@ export default function Library() {
             order,
             items: order.items.filter((it) => {
               const pack = packs.find((p) => p.productId === it.productId);
-              // app licenses stay visible under any asset tag filter
-              return Boolean(pack?.appId) || pack?.tags?.some((t) => t.id === selectedTag);
+              return pack?.tags?.some((t) => t.id === selectedTag) ?? false;
             }),
           }))
           .filter((x) => x.items.length > 0);

@@ -2,6 +2,7 @@ import type { Route } from "./+types/apps.$appId";
 import { Link, useLoaderData, useNavigate } from "react-router";
 import { formatPrice } from "../data/products";
 import { fetchApp, settings, type AppShape, type ProductShape } from "../lib/api";
+import { curatedTagIds, visibleCuratedTags } from "../lib/storefront-tags";
 import { errorStatus } from "../lib/errors";
 import { featureLabel } from "../lib/features";
 import { abs, clamp, pageMeta } from "../lib/seo";
@@ -13,6 +14,7 @@ import { useStore } from "../lib/store";
 interface AppRouteData {
   app?: AppShape;
   purchasable?: boolean;
+  visibleTags?: { id: number; name: string }[];
 }
 
 export async function loader({ params, request }: Route.LoaderArgs) {
@@ -23,10 +25,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     if (errorStatus(err) === 404) throw new Response("App not found", { status: 404 });
     throw err;
   }
-  const { payment_instructions } = await settings(request).catch(
-    () => ({}) as { payment_instructions?: string },
+  const { payment_instructions, app_storefront_tags } = await settings(request).catch(
+    () => ({}) as { payment_instructions?: string; app_storefront_tags?: string },
   );
-  return { app, purchasable: Boolean(payment_instructions?.trim()) };
+  const visibleTags = visibleCuratedTags(app.tags, curatedTagIds(app_storefront_tags));
+  return { app, purchasable: Boolean(payment_instructions?.trim()), visibleTags };
 }
 
 export function meta({ matches }: Route.MetaArgs) {
@@ -96,7 +99,7 @@ function tierOrder(tier: ProductShape): number {
 }
 
 export default function AppDetail() {
-  const { app } = useLoaderData<typeof loader>();
+  const { app, visibleTags } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const { addToCart, cart, inLibrary, hydrated } = useStore();
   const tiers = [...app.tiers].sort((a, b) => tierOrder(a) - tierOrder(b));
@@ -147,13 +150,13 @@ export default function AppDetail() {
           {app.description?.trim() ? (
             <Markdown source={app.description} className="mt-6 max-w-[68ch]" />
           ) : null}
-          {app.tags.length > 0 && (
+          {visibleTags.length > 0 && (
             <div
               className="mt-6 flex flex-wrap items-center gap-1.5"
               role="group"
               aria-label="App tags"
             >
-              {app.tags.map((t) => (
+              {visibleTags.map((t) => (
                 <Link key={t.id} to={`/apps?tag=${t.id}`} className="chip">
                   {t.name}
                 </Link>

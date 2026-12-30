@@ -2,6 +2,7 @@ import type { Route } from "./+types/catalog";
 import { useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { type Pack } from "../data/products";
 import { fetchCatalogFacets, fetchCatalogPage, fetchTags, settings } from "../lib/api";
+import { curatedTagIds, selectedStorefrontTag } from "../lib/storefront-tags";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { PackCard } from "../components/PackCard";
@@ -11,45 +12,41 @@ const PAGE = 12;
 type Sort = "new" | "price-asc" | "price-desc";
 const SORTS: Sort[] = ["new", "price-asc", "price-desc"];
 
-const EMPTY_FACETS = { total: 0, formats: [], tags: [] };
-
 /** Filters, sort and page live in the URL, because the service does the
  *  filtering now — a client-side filter over one page would search a page. */
 export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const tagParam = params.get("tag");
-  const tag = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : undefined;
-  const formatParam = params.get("format");
-  const format = formatParam && /^[a-z0-9]{1,12}$/i.test(formatParam) ? formatParam.toUpperCase() : undefined;
   const sortParam = params.get("sort");
   const sort = SORTS.includes(sortParam as Sort) ? (sortParam as Sort) : "new";
   const page = Math.max(0, Math.trunc(Number(params.get("page") ?? 0)) || 0);
 
   try {
-    const [catalog, facets, allTags, s] = await Promise.all([
-      fetchCatalogPage({ tag, format, sort, limit: PAGE, offset: page * PAGE }),
-      fetchCatalogFacets(),
-      fetchTags(),
+    const [s, allTags, facets] = await Promise.all([
       settings(request).catch(() => ({}) as { storefront_tags?: string }),
+      fetchTags(),
+      fetchCatalogFacets(),
     ]);
-    const chosenTagIds = (s.storefront_tags ?? "")
-      .split(",")
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n > 0);
+    const curatedIds = curatedTagIds(s.storefront_tags);
+    const tag = selectedStorefrontTag(tagParam, curatedIds);
     // Settings is the source of truth for which chips show: a chosen tag with
     // no live products still gets its chip (count 0) instead of vanishing.
-    const tagFilters = chosenTagIds.flatMap((id) => {
+    const tagFilters = curatedIds.flatMap((id) => {
       const t = allTags.find((x) => x.id === id);
       return t ? [{ id, name: t.name, count: facets.tags.find((x) => x.id === id)?.count ?? 0 }] : [];
+    });
+    const catalog = await fetchCatalogPage({
+      tag: tag ?? undefined,
+      sort,
+      limit: PAGE,
+      offset: page * PAGE,
     });
     return {
       packs: catalog.rows,
       total: catalog.total,
-      facets,
       tagFilters,
       page,
-      tag: tag ?? null,
-      format: format ?? null,
+      tag,
       sort,
       error: false,
     } as const;
@@ -57,11 +54,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     return {
       packs: [] as Pack[],
       total: 0,
-      facets: EMPTY_FACETS,
       tagFilters: [] as { id: number; name: string; count: number }[],
       page,
-      tag: tag ?? null,
-      format: format ?? null,
+      tag: null,
       sort,
       error: true,
     } as const;
@@ -75,7 +70,7 @@ export function meta({ matches }: Route.MetaArgs) {
   const metas: Route.MetaDescriptors = pageMeta({
     title: "Shop Asset Packs | ACE Stores",
     description:
-      "Shop every ACE asset pack — one price each. Filter by tag and format, and see exact file lists before you buy.",
+      "Shop every ACE asset pack — one price each. Filter by tag, and see exact file lists before you buy.",
     image: abs(logoMain),
   });
 
@@ -115,7 +110,7 @@ export function meta({ matches }: Route.MetaArgs) {
 }
 
 export default function Catalog() {
-  const { packs, total, facets, tagFilters, page, tag, format, sort, error } = useLoaderData<typeof loader>();
+  const { packs, total, tagFilters, page, tag, sort, error } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
 
@@ -160,28 +155,6 @@ export default function Catalog() {
               >
                 {t.name}{" "}
                 <span className={tag === t.id ? "tnum" : "tnum text-dim"}>{t.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {facets.formats.length > 0 && (
-          <div
-            className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            role="group"
-            aria-label="Format"
-          >
-            {facets.formats.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                className="chip shrink-0"
-                data-on={format === f.value}
-                aria-pressed={format === f.value}
-                onClick={() => setParam("format", format === f.value ? null : f.value)}
-              >
-                {f.value}{" "}
-                <span className={format === f.value ? "tnum" : "tnum text-dim"}>{f.count}</span>
               </button>
             ))}
           </div>
@@ -237,8 +210,6 @@ export default function Catalog() {
                 ? "The assets changed while you were paging — start again from the first page."
                 : tag
                   ? "No packs carry that tag yet — try clearing the tag."
-                  : format
-                  ? `No packs ship in ${format} yet — try clearing the format.`
                   : "No packs in the assets yet."}
           </p>
           {error ? (

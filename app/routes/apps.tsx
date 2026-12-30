@@ -1,24 +1,38 @@
 import type { Route } from "./+types/apps";
 import { Link, useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { formatPrice } from "../data/products";
-import { fetchApps, settings, type AppShape } from "../lib/api";
+import { fetchApps, fetchTags, settings, type AppShape } from "../lib/api";
+import { curatedTagIds, selectedStorefrontTag, visibleCuratedTags } from "../lib/storefront-tags";
 import { abs, pageMeta } from "../lib/seo";
 import logoMain from "../../assets/Logo/ACE-Stores-logo-white.png";
 import { AppMonogram } from "../components/AppMonogram";
 
 export async function loader({ request }: Route.LoaderArgs) {
   try {
-    const [apps, s] = await Promise.all([
+    const [apps, allTags, s] = await Promise.all([
       fetchApps(),
+      fetchTags(request).catch(() => []),
       settings(request).catch(() => ({}) as { app_storefront_tags?: string }),
     ]);
-    const chosenTagIds = (s.app_storefront_tags ?? "")
-      .split(",")
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n > 0);
-    return { apps, chosenTagIds, error: false } as const;
+    const curatedIds = curatedTagIds(s.app_storefront_tags);
+    const tagFilters = curatedIds.flatMap((id) => {
+      const tag = allTags.find((x) => x.id === id);
+      if (!tag) return [];
+      return [
+        {
+          id,
+          name: tag.name,
+          count: apps.reduce((count, app) => count + Number(app.tags.some((t) => t.id === id)), 0),
+        },
+      ];
+    });
+    return { apps, tagFilters, error: false } as const;
   } catch {
-    return { apps: [] as AppShape[], chosenTagIds: [] as number[], error: true } as const;
+    return {
+      apps: [] as AppShape[],
+      tagFilters: [] as { id: number; name: string; count: number }[],
+      error: true,
+    } as const;
   }
 }
 
@@ -46,44 +60,12 @@ function tierSummary(app: AppShape): string {
 }
 
 export default function Apps() {
-  const { apps, chosenTagIds, error } = useLoaderData<typeof loader>();
+  const { apps, tagFilters, error } = useLoaderData<typeof loader>();
   const revalidator = useRevalidator();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // tag chips are picked in desk settings (app_storefront_tags) and counted
-  // from the active apps themselves — app tags never reach the assets catalog
-  const tagMap = new Map<number, { id: number; name: string; count: number }>();
-  if (chosenTagIds.length > 0) {
-    for (const app of apps) {
-      for (const t of app.tags) {
-        if (!chosenTagIds.includes(t.id)) continue;
-        const cur = tagMap.get(t.id);
-        if (cur) cur.count++;
-        else tagMap.set(t.id, { id: t.id, name: t.name, count: 1 });
-      }
-    }
-  }
-  const tags = [...tagMap.values()].sort((a, b) => a.name.localeCompare(b.name));
-
-  const tagParam = searchParams.get("tag");
-  const requested = tagParam && /^[1-9]\d*$/.test(tagParam) ? Number(tagParam) : null;
-  // Allow deep links from app detail tag chips even if a tag isn't curated on /apps
-  if (requested !== null && !tagMap.has(requested)) {
-    let name: string | null = null;
-    let count = 0;
-    for (const app of apps) {
-      const match = app.tags.find((t) => t.id === requested);
-      if (!match) continue;
-      name = match.name;
-      count++;
-    }
-    if (name !== null) {
-      tagMap.set(requested, { id: requested, name, count });
-      tags.push({ id: requested, name, count });
-      tags.sort((a, b) => a.name.localeCompare(b.name));
-    }
-  }
-  const selectedTag = requested !== null && tags.some((t) => t.id === requested) ? requested : null;
+  const curatedIds = tagFilters.map((tag) => tag.id);
+  const selectedTag = selectedStorefrontTag(searchParams.get("tag"), curatedIds);
   const setTag = (value: number | null) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set("tag", String(value));
@@ -111,7 +93,7 @@ export default function Apps() {
         your ACE account.
       </p>
 
-      {tags.length > 0 && (
+      {tagFilters.length > 0 && (
         <div
           className="mt-6 flex flex-wrap items-center gap-1.5"
           role="group"
@@ -126,7 +108,7 @@ export default function Apps() {
           >
             all <span className={selectedTag === null ? "tnum" : "tnum text-dim"}>{apps.length}</span>
           </button>
-          {tags.map((t) => (
+          {tagFilters.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -144,7 +126,9 @@ export default function Apps() {
 
       {shown.length > 0 ? (
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {shown.map((app) => (
+          {shown.map((app) => {
+            const cardTags = visibleCuratedTags(app.tags, curatedIds);
+            return (
             <Link
               key={app.appId}
               to={`/apps/${encodeURIComponent(app.appId)}`}
@@ -163,11 +147,11 @@ export default function Apps() {
                 )}
               </div>
               <div className="p-4">
-                {app.tags.length > 0 && (
-                  <div className="label-caps">{app.tags.map((t) => t.name).join(" · ")}</div>
+                {cardTags.length > 0 && (
+                  <div className="label-caps">{cardTags.map((t) => t.name).join(" · ")}</div>
                 )}
                 <h2
-                  className={`font-display text-xl font-bold tracking-[-0.01em] text-ink group-hover:text-accent-text ${app.tags.length > 0 ? "mt-1.5" : ""}`}
+                  className={`font-display text-xl font-bold tracking-[-0.01em] text-ink group-hover:text-accent-text ${cardTags.length > 0 ? "mt-1.5" : ""}`}
                 >
                   {app.name}
                 </h2>
@@ -180,7 +164,8 @@ export default function Apps() {
                 )}
               </div>
             </Link>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="panel mt-8 rounded-2xl px-6 py-20 text-center">

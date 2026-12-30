@@ -320,7 +320,6 @@ export function fetchCatalog(): Promise<Pack[]> {
 
 export interface CatalogQuery {
   tag?: number;
-  format?: string;
   sort?: "new" | "price-asc" | "price-desc";
   offset?: number;
   limit?: number;
@@ -330,7 +329,6 @@ export interface CatalogQuery {
 export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
   const params = new URLSearchParams();
   if (q.tag) params.set("tag", String(q.tag));
-  if (q.format) params.set("format", q.format);
   if (q.sort && q.sort !== "new") params.set("sort", q.sort);
   if (q.limit) params.set("limit", String(q.limit));
   if (q.offset) params.set("offset", String(q.offset));
@@ -341,7 +339,6 @@ export async function fetchCatalogPage(q: CatalogQuery): Promise<Page<Pack>> {
 
 export interface CatalogFacets {
   total: number;
-  formats: { value: string; count: number }[];
   tags: { id: number; name: string; count: number }[];
 }
 
@@ -356,8 +353,8 @@ export function fetchTags(req?: Request): Promise<TagShape[]> {
   return api<TagShape[]>("/tags", undefined, req);
 }
 
-/** Filter chip sources and their counts — the catalog page must not download
- *  every product just to know which formats exist. */
+/** Curated tag chip counts — the catalog page must not download every product
+ *  just to count tags across the full published set. */
 export function fetchCatalogFacets(): Promise<CatalogFacets> {
   return api<CatalogFacets>("/products/facets");
 }
